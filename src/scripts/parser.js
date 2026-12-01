@@ -98,7 +98,10 @@ export function cleanNodeTitle(rawLabel, code, id) {
   // Retire les balises HTML <br/> ou <div>
   cleaned = cleaned.replace(/<br\s*\/?>/gi, ' ').replace(/<\/?[^>]+(>|$)/g, '');
 
-  // Supprime la répétition de l'ID ou du code en préfixe (ex: "ND-001 · ", "L001 · ", "HOME - ")
+  // Supprime d'abord les préfixes génériques "ND-xxx · " ou "NDxxx · " avant les fragments d'ID (ex: ND_ATT_*)
+  cleaned = cleaned.replace(/^ND-?\d+\s*(?:·|\-–—|:)\s*/i, '');
+
+  // Supprime la répétition de l'ID ou du code en préfixe (ex: "L001 · ", "HOME - ")
   const prefixes = [code, id];
   if (id && id.includes('_')) prefixes.push(id.split('_')[0]);
 
@@ -108,9 +111,6 @@ export function cleanNodeTitle(rawLabel, code, id) {
     const regex = new RegExp(`^${escaped}\\s*([·\\-–—:]+)\\s*`, 'i');
     cleaned = cleaned.replace(regex, '');
   }
-
-  // Supprime également les préfixes génériques "ND-xxx · " ou "NDxxx · "
-  cleaned = cleaned.replace(/^ND-?\d+\s*(?:·|\-–—|:)\s*/i, '');
 
   // Supprime les préfixes de type d'événement dans le libellé (ex: "ND-042 ATT Contrôle", "ND-011 ACT FEAT-X", "ND-010 ECR C010")
   cleaned = cleaned.replace(/^ND-?\d+\s+(?:ACT|ATT|ECR|EXT|CALL)\s+/i, '');
