@@ -130,6 +130,27 @@ class IaStudioApp {
       onSeeInFlows: (code) => this.resolveSeeInUserflows(code),
       onOpenSheet: (code) => this.openSheet(code),
       onOpenJourney: (pfId) => this.openJourneyById(pfId),
+      onUpdateNode: (filename, nodeId, patch) => {
+        this.editStore.execute(filename, { type: 'updateNode', nodeId, patch }, `Modifier ${nodeId}`);
+      },
+      onRenameCode: (filename, nodeId, oldCode, nextCode) => {
+        this.renameNodeCodeWithConfirmation(filename, nodeId, oldCode, nextCode);
+      },
+      onDeleteNode: (filename, nodeId) => {
+        this.deleteNodeWithConfirmation(filename, nodeId);
+      },
+      onAddChild: (filename, parentId) => {
+        this.addChildAndFocus(filename, parentId);
+      },
+      onUpdateEdge: (filename, src, dst, patch) => {
+        this.editStore.execute(filename, { type: 'updateEdge', src, dst, patch }, `Modifier lien ${src}>${dst}`);
+      },
+      onDeleteEdge: (filename, src, dst) => {
+        this.editStore.execute(filename, { type: 'removeEdge', src, dst }, `Supprimer lien ${src}>${dst}`);
+      },
+      onUpdateFileMeta: (filename, patch) => {
+        this.editStore.execute(filename, { type: 'updateMeta', patch }, `Métadonnées ${filename}`);
+      },
     });
 
     this.hoverCard = new HoverCardManager(this.dom.hoverCard, {
@@ -1660,6 +1681,17 @@ class IaStudioApp {
           } else {
             this.inspector.hide();
           }
+        } else if (this.inspector.currentMode === 'edge' && this.state.selectedEdge) {
+          const { src, dst } = this.state.selectedEdge;
+          const nextEdge = evt.ast.edges.find((e) => e.src === src && e.dst === dst);
+          if (nextEdge) {
+            this.inspector.showEdge(nextEdge, evt.ast);
+          } else {
+            this.state.selectedEdge = null;
+            this.inspector.hide();
+          }
+        } else if (this.inspector.currentMode === 'file') {
+          this.inspector.showFileMeta(evt.ast);
         }
       }
     } else if (evt.type === 'create') {
@@ -1844,12 +1876,7 @@ class IaStudioApp {
     }
   }
 
-  async deleteNodeWithConfirmation(filename, nodeId) {
-    const ast = this.editStore.getAst(filename);
-    const node = ast?.nodes?.[nodeId];
-    if (!node) return;
-    const code = node.code || nodeId;
-
+  async confirmExternalReferencesIfNeeded(code, filename, actionDesc, confirmLabel) {
     const refs = this.editStore.findExternalReferences(
       code,
       filename,
@@ -1858,26 +1885,72 @@ class IaStudioApp {
       this.state.screenSheets
     );
 
-    if (refs.total > 0) {
-      const items = [
-        ...refs.diagrams.map((d) => `<li>Diagramme <code>${d.filename}</code> (nœud <code>${d.nodeId}</code>)</li>`),
-        ...(refs.inMetadata ? ['<li>Entrée dans <code>metadata.json</code></li>'] : []),
-        ...(refs.hasScreenSheet ? [`<li>Fiche écran <code>screen-${code.replace(/[:@!#]/g, '_')}.md</code></li>`] : []),
-      ].join('');
+    if (refs.total === 0) return true;
 
-      const choice = await this.showConfirmModal({
-        title: `Références détectées pour [${code}]`,
-        html: `
-          <p>Supprimer <strong>${code}</strong> laissera des références externes non modifiées :</p>
-          <ul class="confirm-ref-list">${items}</ul>
-        `,
-        buttons: [
-          { label: 'Annuler', value: 'cancel' },
-          { label: 'Supprimer quand même', value: 'confirm', variant: 'danger' },
-        ],
-      });
-      if (choice !== 'confirm') return;
+    const items = [
+      ...refs.diagrams.map((d) => `<li>Diagramme <code>${d.filename}</code> (nœud <code>${d.nodeId}</code>)</li>`),
+      ...(refs.inMetadata ? ['<li>Entrée dans <code>metadata.json</code></li>'] : []),
+      ...(refs.hasScreenSheet ? [`<li>Fiche écran <code>screen-${code.replace(/[:@!#]/g, '_')}.md</code></li>`] : []),
+    ].join('');
+
+    const choice = await this.showConfirmModal({
+      title: `Références détectées pour [${code}]`,
+      html: `
+        <p>${actionDesc} laissera des références externes non modifiées :</p>
+        <ul class="confirm-ref-list">${items}</ul>
+      `,
+      buttons: [
+        { label: 'Annuler', value: 'cancel' },
+        { label: confirmLabel, value: 'confirm', variant: 'danger' },
+      ],
+    });
+    return choice === 'confirm';
+  }
+
+  async renameNodeCodeWithConfirmation(filename, nodeId, oldCode, nextCode) {
+    const ok = await this.confirmExternalReferencesIfNeeded(
+      oldCode,
+      filename,
+      `Renommer <strong>${oldCode}</strong> en <strong>${nextCode}</strong>`,
+      'Renommer quand même'
+    );
+    if (!ok) {
+      // Restaure la valeur affichée dans l'inspecteur
+      if (this.currentRenderAst) {
+        this.inspector.show(nodeId, this.currentRenderAst, this.state, this.currentUrlMap, { center: false });
+      }
+      return;
     }
+    this.editStore.execute(filename, { type: 'updateNode', nodeId, patch: { code: nextCode } }, `Renommer ${oldCode} → ${nextCode}`);
+  }
+
+  addChildAndFocus(filename, parentId) {
+    const res = this.editStore.addChildNode(filename, parentId);
+    if (!res.ok) {
+      this.showToast(`Impossible d'ajouter le nœud (${res.reason}).`, 'error');
+      return;
+    }
+    if (this.currentRenderAst?.nodes?.[res.nodeId]) {
+      this.inspector.show(res.nodeId, this.currentRenderAst, this.state, this.currentUrlMap, {
+        center: false,
+        focusField: 'label',
+      });
+    }
+  }
+
+  async deleteNodeWithConfirmation(filename, nodeId) {
+    const ast = this.editStore.getAst(filename);
+    const node = ast?.nodes?.[nodeId];
+    if (!node) return;
+    const code = node.code || nodeId;
+
+    const ok = await this.confirmExternalReferencesIfNeeded(
+      code,
+      filename,
+      `Supprimer <strong>${code}</strong>`,
+      'Supprimer quand même'
+    );
+    if (!ok) return;
 
     const res = this.editStore.execute(filename, { type: 'removeNode', nodeId }, `Supprimer ${code}`);
     if (res.ok) {
