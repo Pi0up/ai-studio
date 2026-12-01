@@ -16,6 +16,7 @@ import { parseMetadata, CURRENT_TEMPLATE_VERSION } from './metadata-parser.js';
 import { EditStore } from './edit-store.js';
 import { saveDiagramFile } from './fs-writer.js';
 import { validateDiagram } from './validate.js';
+import { CanvasEditController, canCreateEdge } from './edit-interactions.js';
 
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
 
@@ -159,6 +160,52 @@ class IaStudioApp {
       onOpenSheet: (code) => this.openSheet(code),
     });
 
+    this.canvasEditor = new CanvasEditController(this.dom, this.panZoom, {
+      getState: () => this.state,
+      getAst: () => this.state.activeDiagram,
+      getLayout: () => this.currentLayout,
+      onAddChild: (nodeId) => {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn) this.addChildAndFocus(fn, nodeId);
+      },
+      onDeleteNode: (nodeId) => {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn) this.deleteNodeWithConfirmation(fn, nodeId);
+      },
+      onSelectEdge: (src, dst) => {
+        const diag = this.state.activeDiagram;
+        const edge = diag?.edges?.find((ed) => ed.src === src && ed.dst === dst);
+        if (edge) {
+          this.state.selectedEdge = { src, dst };
+          this.hoverCard.hide();
+          this.inspector.showEdge(edge, diag);
+        }
+      },
+      onCreateEdge: (srcId, dstId) => {
+        const diag = this.state.activeDiagram;
+        if (!diag) return;
+        const check = canCreateEdge(diag, srcId, dstId);
+        if (!check.allowed) {
+          const msg =
+            check.reason === 'duplicate_edge'
+              ? 'Cette liaison existe déjà.'
+              : check.reason === 'self_loop'
+              ? 'Impossible de relier un nœud à lui-même.'
+              : 'Liaison impossible.';
+          this.showToast(msg, 'error');
+          return;
+        }
+        const res = this.editStore.execute(
+          diag.filename,
+          { type: 'addEdge', edge: { src: srcId, dst: dstId, kind: check.defaultKind } },
+          `Relier ${srcId}>${dstId}`
+        );
+        if (res.ok) {
+          this.showToast(`Liaison ${srcId} ➔ ${dstId} ajoutée (${check.defaultKind}).`);
+        }
+      },
+    });
+
     this.initEventListeners();
     setupExportMenu(this.dom, () => this.state.activeDiagram || this.state.activeUseCase);
     this.editStore.subscribe((evt) => this.handleEditStoreEvent(evt));
@@ -213,6 +260,14 @@ class IaStudioApp {
 
     // Délégation unique des clics sur le canevas SVG (Cartes et En-têtes de pistes UC)
     this.dom.renderTarget?.addEventListener('click', (e) => {
+      if (
+        this.canvasEditor?.consumeSuppressClick() ||
+        e.target.closest('.edit-handle') ||
+        e.target.closest('.dg-edge-editable')
+      ) {
+        return;
+      }
+
       const trackHeader = e.target.closest('.uc-track-header-group');
       if (trackHeader) {
         e.stopPropagation();
