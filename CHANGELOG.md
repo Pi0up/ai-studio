@@ -2,6 +2,17 @@
 
 Toutes les modifications notables apportées à ce projet sont consignées dans ce fichier.
 
+## [1.2.0](https://github.com/Pi0up/ai-studio/compare/v1.1.1...v1.2.0) (2026-12-02)
+
+### ✨ Features
+
+* **sidebar:** implement WAI-ARIA window splitter for dynamic resizing ([6b59074](https://github.com/Pi0up/ai-studio/commit/6b59074270b2929d5c46d2510d4f511b189f60b9))
+
+### 🐛 Bug Fixes
+
+* **app:** remove stray closing brace in onDataReady ([6df6e65](https://github.com/Pi0up/ai-studio/commit/6df6e6591f79a1f2184caa09eb9275f8fe804e21))
+* remove redundant metadata badge and automate pages deployment ([1579368](https://github.com/Pi0up/ai-studio/commit/15793684be83693c1e3a20327d42d0be01874e20))
+
 ## [1.1.1](https://github.com/Pi0up/ai-studio/compare/v1.1.0...v1.1.1) (2026-11-03)
 
 ### 🐛 Bug Fixes
