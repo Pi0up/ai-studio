@@ -2,6 +2,16 @@
 
 Toutes les modifications notables apportées à ce projet sont consignées dans ce fichier.
 
+## [1.3.0](https://github.com/Pi0up/ai-studio/compare/v1.2.0...v1.3.0) (2026-12-02)
+
+### ✨ Features
+
+* **build:** implement dual build for modular dist and standalone release ([86e5465](https://github.com/Pi0up/ai-studio/commit/86e5465e84f91a96b9b384a2a51cd9042edd9f2e))
+
+### 🐛 Bug Fixes
+
+* **app:** remove orphaned closing brace in onDataReady ([1f8c8c4](https://github.com/Pi0up/ai-studio/commit/1f8c8c4140ccd5aaea90da2364b05c9ab5fbb7d3))
+
 ## [1.2.0](https://github.com/Pi0up/ai-studio/compare/v1.1.1...v1.2.0) (2026-12-02)
 
 ### ✨ Features
