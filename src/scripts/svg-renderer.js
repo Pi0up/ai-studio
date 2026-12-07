@@ -85,11 +85,17 @@ export function renderSvgCanvas(ast, layout, state, urlMap = {}) {
   }
 
   // 4. Tracé des Liens (Edges) — Garanti Visible avec <path>
+  const isEditable = Boolean(state?.editMode) && ast.meta?.kind !== 'uc';
   svg += `<g class="dg-edges">`;
   ast.edges.forEach((e) => {
     const p1 = layout.positions[e.src];
     const p2 = layout.positions[e.dst];
     if (!p1 || !p2) return;
+
+    const editAttrs = isEditable ? ` data-src="${escapeXml(e.src)}" data-dst="${escapeXml(e.dst)}"` : '';
+    const editClass = isEditable ? ' dg-edge-editable' : '';
+    const hitPath = (d) =>
+      isEditable ? `<path class="dg-edge-hit" d="${d}" stroke="transparent" stroke-width="14" fill="none" />` : '';
 
     if (isSitemap) {
       if (e.kind === 'navigation') {
@@ -99,10 +105,10 @@ export function renderSvgCanvas(ast, layout, state, urlMap = {}) {
         const ey = p2.y;
         const midY = sy + (ey - sy) / 2;
         const pathD = `M ${sx} ${sy} L ${sx} ${midY} L ${ex} ${midY} L ${ex} ${ey}`;
-        svg += `<g class="dg-edge"><path d="${pathD}" marker-end="url(#arrow)" /></g>`;
+        svg += `<g class="dg-edge${editClass}"${editAttrs}><path d="${pathD}" marker-end="url(#arrow)" />${hitPath(pathD)}</g>`;
       } else if (state.layers.renvois) {
         const { pathD, midX, midY } = computeSitemapCrossPath(p1, p2);
-        svg += `<g class="dg-edge cross"><path d="${pathD}" marker-end="url(#arrow-cross)" />`;
+        svg += `<g class="dg-edge cross${editClass}"${editAttrs}><path d="${pathD}" marker-end="url(#arrow-cross)" />${hitPath(pathD)}`;
         if (e.label) {
           const lbl = escapeXml(e.label);
           const lblWidth = Math.max(40, lbl.length * 6.5 + 12);
@@ -141,7 +147,7 @@ export function renderSvgCanvas(ast, layout, state, urlMap = {}) {
         pathD = `M ${sx} ${sy} C ${midX} ${sy}, ${midX} ${ey}, ${ex} ${ey}`;
       }
 
-      svg += `<g class="${edgeClass}"><path d="${pathD}" marker-end="url(#${markerId})" /></g>`;
+      svg += `<g class="${edgeClass}${editClass}"${editAttrs}><path d="${pathD}" marker-end="url(#${markerId})" />${hitPath(pathD)}</g>`;
     }
   });
   svg += `</g>`;
@@ -155,6 +161,10 @@ export function renderSvgCanvas(ast, layout, state, urlMap = {}) {
     }
   });
   svg += `</g>`;
+
+  if (isEditable) {
+    svg += `<g id="edit-rubberband-layer"></g>`;
+  }
 
   svg += `</g>`; // Fin #viewport-content
   svg += `</svg>`;
@@ -477,6 +487,35 @@ export function renderSingleNode(node, pos, ast, state, urlMap) {
     const txt = isUncovered ? '0 parcours' : `${flowCount} parcours`;
     svg += `<rect x="12" y="${h - 18}" width="65" height="14" rx="3" fill="${badgeBg}" />`;
     svg += `<text x="44" y="${h - 8}" fill="#fff" font-size="8" font-weight="700" text-anchor="middle">${txt}</text>`;
+  }
+
+  // 9. Poignées graphiques en Mode Édition
+  if (Boolean(state?.editMode) && ast.meta?.kind !== 'uc') {
+    const isSitemap = ast.meta?.kind === 'sitemap';
+    const addX = isSitemap ? w / 2 : w;
+    const addY = isSitemap ? h : h / 2;
+    const connX = isSitemap ? w : w / 2;
+    const connY = isSitemap ? h / 2 : h;
+    const delX = hasBreak ? 22 : 0;
+    const delY = 0;
+
+    svg += `<g class="card-edit-handles" data-id="${escapeXml(node.id)}">
+      <g class="edit-handle edit-handle-add" data-id="${escapeXml(node.id)}" transform="translate(${addX}, ${addY})">
+        <title>${isSitemap ? 'Ajouter une page enfant' : 'Ajouter étape suivante'}</title>
+        <circle cx="0" cy="0" r="10" />
+        <path d="M -4 0 L 4 0 M 0 -4 L 0 4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" />
+      </g>
+      <g class="edit-handle edit-handle-connect" data-id="${escapeXml(node.id)}" transform="translate(${connX}, ${connY})">
+        <title>Glisser vers un autre nœud pour créer un lien</title>
+        <circle cx="0" cy="0" r="9" />
+        <circle cx="0" cy="0" r="3" fill="#ffffff" />
+      </g>
+      <g class="edit-handle edit-handle-delete" data-id="${escapeXml(node.id)}" transform="translate(${delX}, ${delY})">
+        <title>Supprimer ce nœud</title>
+        <circle cx="0" cy="0" r="9" />
+        <path d="M -3 -3 L 3 3 M 3 -3 L -3 3" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" />
+      </g>
+    </g>`;
   }
 
   svg += `</g>`;

@@ -13,12 +13,21 @@ export class PanZoomEngine {
     this.panX = 0;
     this.panY = 0;
     this.isPanning = false;
+    this.locked = false;
     this.startX = 0;
     this.startY = 0;
     this.lastBounds = null;
     this.animFrame = null;
 
     this.initEvents();
+  }
+
+  clientToSvgCoords(clientX, clientY) {
+    const rect = this.viewport.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - this.panX) / this.scale,
+      y: (clientY - rect.top - this.panY) / this.scale,
+    };
   }
 
   cancelAnimation() {
@@ -48,6 +57,7 @@ export class PanZoomEngine {
 
     // Pan (Glisser-déposer sur le fond)
     this.viewport.addEventListener('mousedown', (e) => {
+      if (this.locked) return;
       if (
         e.target.closest('.canvas-floating-toolbar') ||
         e.target.closest('#inspector-modal') ||
@@ -56,7 +66,10 @@ export class PanZoomEngine {
         e.target.closest('#back-to-flow-btn') ||
         e.target.closest('#variant-context-bar') ||
         e.target.closest('.dg-card') ||
-        e.target.closest('.uc-track-header-group')
+        e.target.closest('.uc-track-header-group') ||
+        e.target.closest('.edit-handle') ||
+        e.target.closest('.dg-edge-hit') ||
+        e.target.closest('.dg-edge-editable')
       ) {
         return;
       }
@@ -69,7 +82,7 @@ export class PanZoomEngine {
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (!this.isPanning) return;
+      if (!this.isPanning || this.locked) return;
       this.panX = e.clientX - this.startX;
       this.panY = e.clientY - this.startY;
       this.applyTransform();

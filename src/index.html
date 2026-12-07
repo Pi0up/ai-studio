@@ -93,9 +93,41 @@
         </button>
         <span class="active-diagram-title" id="active-title">Chargement...</span>
         <span class="item-badge badge-sitemap" id="active-kind-badge">SITEMAP</span>
+        <span id="dirty-indicator" class="dirty-indicator" style="display: none;" title="Modifications non enregistrées">● Non enregistré</span>
       </div>
 
       <div class="toolbar-right">
+        <!-- Barre d'Édition (.mmd) -->
+        <button class="btn-tool" id="btn-edit-mode" title="Activer / Désactiver le mode édition">
+          <span class="material-symbols-outlined icon-sm">edit</span>
+          Éditer
+        </button>
+
+        <div class="edit-toolbar-group" id="edit-toolbar-group" style="display: none;">
+          <button class="btn-tool" id="btn-undo" title="Annuler (Ctrl+Z)" disabled>
+            <span class="material-symbols-outlined icon-sm">undo</span>
+          </button>
+          <button class="btn-tool" id="btn-redo" title="Rétablir (Ctrl+Y)" disabled>
+            <span class="material-symbols-outlined icon-sm">redo</span>
+          </button>
+          <button class="btn-tool" id="btn-edit-meta" title="Métadonnées du fichier (%%@file)">
+            <span class="material-symbols-outlined icon-sm">tune</span>
+            Fichier
+          </button>
+          <button class="btn-tool" id="btn-new-diagram" title="Créer un nouveau diagramme .mmd">
+            <span class="material-symbols-outlined icon-sm">note_add</span>
+            Nouveau
+          </button>
+          <button class="btn-tool primary" id="btn-save-diagram" title="Enregistrer le diagramme actif (Ctrl+S)" disabled>
+            <span class="material-symbols-outlined icon-sm">save</span>
+            Enregistrer
+          </button>
+          <button class="btn-tool primary" id="btn-save-all" title="Enregistrer tous les fichiers modifiés" style="display: none;">
+            <span class="material-symbols-outlined icon-sm">save_as</span>
+            Tout enregistrer
+          </button>
+        </div>
+
         <!-- Menu Déroulant Export (Point 11) -->
         <div class="dropdown" id="export-dropdown-wrapper">
           <button class="btn-tool" id="btn-export-dropdown">
@@ -275,6 +307,77 @@
         <button class="btn-tool" id="btn-close-diag">✕</button>
       </div>
       <div class="modal-body" id="modal-diag-content"></div>
+    </div>
+  </div>
+
+  <!-- Modale Confirmation / Conflit / Références Orphelines -->
+  <div class="modal-overlay" id="confirm-modal">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="modal-header">
+        <span id="confirm-modal-title" style="display:flex;align-items:center;gap:6px;">
+          <span class="material-symbols-outlined icon-sm" style="color:#f59e0b;">warning</span>
+          Confirmation
+        </span>
+        <button class="btn-tool" id="btn-close-confirm">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="confirm-modal-body" style="font-size:13px;line-height:1.5;margin-bottom:16px;"></div>
+        <div id="confirm-modal-actions" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Nouveau Diagramme .mmd -->
+  <div class="modal-overlay" id="new-diagram-modal">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <span style="display:flex;align-items:center;gap:6px;">
+          <span class="material-symbols-outlined icon-sm" style="color:var(--primary);">note_add</span>
+          Nouveau diagramme (.mmd)
+        </span>
+        <button class="btn-tool" id="btn-close-new-diagram">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="new-diagram-form" class="edit-form">
+          <label class="edit-field">
+            <span>Type de diagramme</span>
+            <select id="new-diag-kind" class="edit-input">
+              <option value="userflow">Parcours (Userflow)</option>
+              <option value="sitemap">Arborescence (Sitemap)</option>
+            </select>
+          </label>
+          <label class="edit-field">
+            <span>Identifiant / Nom de fichier (sans .mmd)</span>
+            <input type="text" id="new-diag-id" class="edit-input" required placeholder="ex: PF-NOUVEAU-FLUX" />
+          </label>
+          <label class="edit-field">
+            <span>Titre</span>
+            <input type="text" id="new-diag-title" class="edit-input" required placeholder="ex: Parcours d'inscription" />
+          </label>
+          <label class="edit-field">
+            <span>Projet</span>
+            <input type="text" id="new-diag-project" class="edit-input" value="PROJECT" />
+          </label>
+          <div id="new-diag-uf-fields" class="edit-form-grid">
+            <label class="edit-field">
+              <span>Cas d'usage (UC)</span>
+              <input type="text" id="new-diag-uc" class="edit-input" value="UC-DEFAULT" />
+            </label>
+            <label class="edit-field">
+              <span>Statut</span>
+              <select id="new-diag-statut" class="edit-input">
+                <option value="nominal">nominal</option>
+                <option value="variante">variante</option>
+                <option value="segment">segment</option>
+              </select>
+            </label>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+            <button type="button" class="btn-tool" id="btn-cancel-new-diagram">Annuler</button>
+            <button type="submit" class="btn-tool primary">Créer</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
