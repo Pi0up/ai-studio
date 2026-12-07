@@ -10,7 +10,12 @@
     "build:standalone": "vite build --config vite.standalone.config.js",
     "preview": "vite preview",
     "test": "vitest run",
-    "release": "semantic-release"
+    "release": "semantic-release",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build --no-bundle",
+    "desktop:build:macos": "tauri build --bundles app,dmg",
+    "desktop:icons": "node scripts/generate-icons.mjs",
+    "desktop:sync-version": "node scripts/sync-desktop-version.mjs"
   },
   "keywords": [
     "information-architecture",
@@ -25,11 +30,17 @@
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/exec": "^7.1.0",
     "@semantic-release/git": "^11.0.1",
+    "@tauri-apps/cli": "^2.13.0",
     "conventional-changelog-conventionalcommits": "^8.0.0",
     "html-minifier-terser": "^7.2.0",
     "semantic-release": "^25.0.9",
     "vite": "^6.2.0",
     "vite-plugin-singlefile": "^2.1.0",
     "vitest": "^3.0.0"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "material-symbols": "^0.50.0",
+    "mermaid": "^10.9.8"
   }
 }
