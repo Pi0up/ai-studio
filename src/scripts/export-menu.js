@@ -4,7 +4,13 @@
  * typographies préservées, icônes vectorielles natives, sans les barres d'outils ni les contrôles de zoom.
  */
 
-export function setupExportMenu(dom, getCurrentDiagramFn) {
+import { isDesktop, saveExportFile } from './platform.js';
+
+function utf8ToBase64(str) {
+  return btoa(unescape(encodeURIComponent(str)));
+}
+
+export function setupExportMenu(dom, getCurrentDiagramFn, onToast = null) {
   const exportBtn = document.getElementById('btn-export-dropdown');
   const exportDropdown = document.getElementById('export-dropdown-content');
 
@@ -20,20 +26,29 @@ export function setupExportMenu(dom, getCurrentDiagramFn) {
   }
 
   document.getElementById('export-svg')?.addEventListener('click', () => {
-    exportSvg(dom, getCurrentDiagramFn());
+    exportSvg(dom, getCurrentDiagramFn(), onToast);
   });
 
   document.getElementById('export-png')?.addEventListener('click', () => {
-    exportRaster(dom, getCurrentDiagramFn(), 1.0);
+    exportRaster(dom, getCurrentDiagramFn(), 1.0, onToast);
   });
 
   document.getElementById('export-hd')?.addEventListener('click', () => {
-    exportRaster(dom, getCurrentDiagramFn(), 2.5);
+    exportRaster(dom, getCurrentDiagramFn(), 2.5, onToast);
   });
 
   document.getElementById('export-print')?.addEventListener('click', () => {
     window.print();
   });
+}
+
+export async function triggerExport(kind, dom, diag, onToast = null) {
+  if (kind === 'svg') return exportSvg(dom, diag, onToast);
+  if (kind === 'png') return exportRaster(dom, diag, 1.0, onToast);
+  if (kind === 'hd') return exportRaster(dom, diag, 2.5, onToast);
+  if (kind === 'print' && typeof window !== 'undefined') {
+    window.print();
+  }
 }
 
 export function buildStandaloneSvgString(dom) {
@@ -116,20 +131,40 @@ export function buildStandaloneSvgString(dom) {
   return { svgStr, expW, expH };
 }
 
-export function exportSvg(dom, diag) {
+export async function exportSvg(dom, diag, onToast = null) {
   const res = buildStandaloneSvgString(dom);
   if (!res) return;
+
+  const baseName = diag ? (diag.meta?.id || diag.id || 'diagram') : 'diagram';
+  const defaultName = `${baseName}.svg`;
+
+  if (isDesktop()) {
+    try {
+      const saved = await saveExportFile({
+        defaultName,
+        filterName: 'Image vectorielle SVG',
+        extensions: ['svg'],
+        dataBase64: utf8ToBase64(res.svgStr),
+      });
+      if (saved?.saved && onToast) {
+        onToast(`SVG exporté : ${defaultName}`);
+      }
+    } catch (err) {
+      if (onToast) onToast(`Erreur export SVG : ${err?.message || err}`, 'error');
+    }
+    return;
+  }
 
   const blob = new Blob([res.svgStr], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${diag ? (diag.meta?.id || diag.id || 'diagram') : 'diagram'}.svg`;
+  a.download = defaultName;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-export async function exportRaster(dom, diag, scaleFactor = 1.0) {
+export async function exportRaster(dom, diag, scaleFactor = 1.0, onToast = null) {
   if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
     try {
       await document.fonts.ready;
@@ -141,7 +176,7 @@ export async function exportRaster(dom, diag, scaleFactor = 1.0) {
 
   const { svgStr, expW, expH } = res;
   const img = new Image();
-  img.onload = () => {
+  img.onload = async () => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(expW * scaleFactor);
     canvas.height = Math.round(expH * scaleFactor);
@@ -156,12 +191,33 @@ export async function exportRaster(dom, diag, scaleFactor = 1.0) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const a = document.createElement('a');
     const baseName = diag ? (diag.meta?.id || diag.id || 'diagram') : 'diagram';
-    a.download = `${baseName}${scaleFactor > 1 ? '-hd' : ''}.png`;
-    a.href = canvas.toDataURL('image/png');
+    const defaultName = `${baseName}${scaleFactor > 1 ? '-hd' : ''}.png`;
+    const dataUrl = canvas.toDataURL('image/png');
+
+    if (isDesktop()) {
+      try {
+        const base64 = dataUrl.split(',')[1] || '';
+        const saved = await saveExportFile({
+          defaultName,
+          filterName: 'Image PNG',
+          extensions: ['png'],
+          dataBase64: base64,
+        });
+        if (saved?.saved && onToast) {
+          onToast(`PNG exporté : ${defaultName}`);
+        }
+      } catch (err) {
+        if (onToast) onToast(`Erreur export PNG : ${err?.message || err}`, 'error');
+      }
+      return;
+    }
+
+    const a = document.createElement('a');
+    a.download = defaultName;
+    a.href = dataUrl;
     a.click();
   };
 
-  img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgStr)));
+  img.src = 'data:image/svg+xml;base64,' + utf8ToBase64(svgStr);
 }
