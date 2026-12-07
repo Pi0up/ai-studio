@@ -19,9 +19,9 @@
   user-select: none;
 }
 
-.icon-sm { font-size: 14px; }
-.icon-md { font-size: 18px; }
-.icon-lg { font-size: 24px; }
+.material-symbols-outlined.icon-sm, .icon-sm { font-size: 14px; }
+.material-symbols-outlined.icon-md, .icon-md { font-size: 18px; }
+.material-symbols-outlined.icon-lg, .icon-lg { font-size: 24px; }
 
 /* 2. Boutons d'Action & Outils */
 .btn-tool {
