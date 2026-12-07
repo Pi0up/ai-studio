@@ -115,6 +115,51 @@ npm run preview
 
 ---
 
+## Application Desktop Portable (Windows & macOS)
+
+L'application est également livrée sous forme d'**exécutables natifs portables (zéro installateur)** basés sur **Tauri v2**, fonctionnant **100 % hors-ligne** (polices d'icônes Material Symbols et moteur Mermaid embarqués localement).
+
+### Téléchargement & Formats disponibles (GitHub Releases)
+
+- **Windows (`x64`)** : `Information-Architecture-Studio-vX.Y.Z-windows-x64.exe` — exécutable unique portable (utilise le runtime WebView2 intégré à Windows 10/11).
+- **macOS Apple Silicon (`arm64`)** : `Information-Architecture-Studio-vX.Y.Z-macos-arm64.dmg` et `.app.zip`.
+- **macOS Intel (`x64`)** : `Information-Architecture-Studio-vX.Y.Z-macos-x64.dmg` et `.app.zip`.
+
+### Fonctionnalités Desktop & Mises à jour intégrées
+
+- **Système de fichiers natif & CLI** : ouverture de dossier native (`Cmd/Ctrl+O`), actualisation directe (`Cmd/Ctrl+R`), glisser-déposer natif, dialogue natif « Enregistrer sous… » pour les exports SVG / PNG / PNG HD, réouverture automatique du dernier dossier consulté et lancement en ligne de commande :
+  ```bash
+  ./Information-Architecture-Studio.exe ./chemin/vers/mon-projet
+  ```
+- **Auto-mise à jour intégrée** : l'application surveille automatiquement les nouvelles versions publiées sur GitHub Releases (au démarrage puis toutes les 4 h, ou manuellement via le menu **Vérifier les mises à jour…** ou un clic sur le badge de version). Lorsqu'une mise à jour est disponible, un bouton pill apparaît en haut à droite pour afficher les notes de version, vérifier l'empreinte SHA-256, installer la mise à jour en place et redémarrer automatiquement.
+
+### Premier lancement (binaires non signés en v1)
+
+- **macOS (Gatekeeper)** : après avoir glissé `Information Architecture Studio.app` dans `/Applications` (requis pour l'auto-mise à jour), si macOS signale un développeur non identifié :
+  - soit via **Réglages Système → Confidentialité et sécurité → Ouvrir quand même**,
+  - soit via le terminal :
+    ```bash
+    xattr -cr "/Applications/Information Architecture Studio.app"
+    ```
+- **Windows (SmartScreen)** : cliquer sur **Informations complémentaires → Exécuter quand même**.
+
+### Développement & Compilation Desktop en local
+
+Prérequis : [Rust toolchain](https://rustup.rs/) + prérequis système Tauri v2 (Windows : Visual Studio C++ Build Tools + WebView2 ; macOS : Xcode Command Line Tools).
+
+```bash
+# Lancer l'application desktop en mode développement (Vite HMR + Tauri)
+npm run desktop:dev
+
+# Compiler l'exécutable portable Windows (--no-bundle)
+npm run desktop:build
+
+# Compiler les bundles macOS (.app + .dmg)
+npm run desktop:build:macos
+```
+
+---
+
 ## Déploiement en ligne (GitHub Pages)
 
 Le dépôt intègre un workflow GitHub Actions (`.github/workflows/pages.yml`) qui s'exécute automatiquement à chaque mise à jour de la branche `main` :
