@@ -2,6 +2,13 @@
 
 Toutes les modifications notables apportées à ce projet sont consignées dans ce fichier.
 
+## [1.6.0](https://github.com/Pi0up/ai-studio/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+### ✨ Features
+
+* **desktop:** hide sidebar header and wire external footer links in Tauri desktop mode ([a697129](https://github.com/Pi0up/ai-studio/commit/a6971295bf38c946c64bca3c4175f862c7e3da2b))
+* **sidebar:** add sidebar footer with GitHub link, license, version, and theme toggle ([f5bfa88](https://github.com/Pi0up/ai-studio/commit/f5bfa88b9a7a990bdd11069be67a3fa1a6f80df3))
+
 ## [1.5.0](https://github.com/Pi0up/ai-studio/compare/v1.4.0...v1.5.0) (2026-12-08)
 
 ### ✨ Features
