@@ -618,6 +618,16 @@ class IaStudioApp {
       case 'open-folder':
         await this.triggerFolderPicker();
         break;
+      case 'new-diagram':
+        this.openNewDiagramModal();
+        break;
+      case 'save-diagram': {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn && this.editStore.isDirty(fn)) {
+          await this.saveDiagram(fn);
+        }
+        break;
+      }
       case 'refresh':
         document.getElementById('btn-refresh')?.click();
         break;
@@ -663,6 +673,7 @@ class IaStudioApp {
     if (!payload) return false;
 
     if (replace) {
+      this.editStore.clear();
       this.state.diagrams = [];
       this.state.screenSheets = {};
       this.state.metadata = {};
@@ -693,7 +704,9 @@ class IaStudioApp {
             if (typeof diagContent === 'string') {
               const fname = diagName.endsWith('.mmd') ? diagName : `${diagName}.mmd`;
               this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== fname);
-              this.state.diagrams.push(parseMermaidFile(diagContent, fname));
+              const ast = parseMermaidFile(diagContent, fname);
+              this.state.diagrams.push(ast);
+              this.editStore.registerDiagram(ast, { lastModified: null });
             }
           }
         }
@@ -708,7 +721,9 @@ class IaStudioApp {
     for (const diagFile of payload.diagrams || []) {
       try {
         this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== diagFile.filename);
-        this.state.diagrams.push(parseMermaidFile(diagFile.content, diagFile.filename));
+        const ast = parseMermaidFile(diagFile.content, diagFile.filename);
+        this.state.diagrams.push(ast);
+        this.editStore.registerDiagram(ast, { lastModified: diagFile.lastModified ?? null });
       } catch (err) {
         console.warn('Erreur parsing .mmd:', err);
       }
@@ -733,17 +748,20 @@ class IaStudioApp {
 
     if (this.state.diagrams.length > 0) {
       this.onDataReady();
+      this.updateEditToolbar();
       return true;
     }
 
     if (metadataUpdated || this.state.metadataHeader || Object.keys(this.state.metadata).length > 0) {
       this.updateEmptyStateWithMetadata();
+      this.updateEditToolbar();
       return true;
     }
 
     if (!silent) {
       this.showEmptyState();
     }
+    this.updateEditToolbar();
     return false;
   }
 
@@ -2104,12 +2122,17 @@ class IaStudioApp {
     try {
       const res = await saveDiagramFile({
         dirHandle: this.activeDirHandle,
+        desktopDirPath: this.activeDesktopDirPath,
         filename,
         text: entry.currentText,
         originalText: entry.originalText,
         lastModified: entry.lastModified,
         forceOverwrite,
       });
+
+      if (!res.ok && res.reason === 'cancelled') {
+        return false;
+      }
 
       if (!res.ok && res.reason === 'conflict') {
         const choice = await this.showConfirmModal({

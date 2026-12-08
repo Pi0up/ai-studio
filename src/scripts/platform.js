@@ -63,6 +63,27 @@ export async function saveExportFile({ defaultName, filterName, extensions, data
   });
 }
 
+export async function saveProjectDiagram({
+  dirPath,
+  filename,
+  text,
+  originalText = '',
+  lastModified = null,
+  forceOverwrite = false,
+}) {
+  if (!isDesktop()) {
+    throw new Error('saveProjectDiagram réservé à la version desktop.');
+  }
+  return invokeDesktop('save_project_diagram', {
+    dirPath,
+    filename,
+    text,
+    originalText,
+    expectedLastModified: lastModified ?? null,
+    forceOverwrite: Boolean(forceOverwrite),
+  });
+}
+
 export async function setWindowTitle(title) {
   if (!isDesktop()) return;
   if (testBridge?.setWindowTitle) {
