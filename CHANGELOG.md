@@ -2,6 +2,16 @@
 
 Toutes les modifications notables apportées à ce projet sont consignées dans ce fichier.
 
+## [1.5.0](https://github.com/Pi0up/ai-studio/compare/v1.4.0...v1.5.0) (2026-12-08)
+
+### ✨ Features
+
+* **desktop:** add native mmd file persistence and conflict detection in Rust ([474a349](https://github.com/Pi0up/ai-studio/commit/474a349f99183471662591454f0d601d691f1ef7))
+* **desktop:** add platform bridge, native hooks, and top-right auto-updater UI ([f600c3f](https://github.com/Pi0up/ai-studio/commit/f600c3f421acd8bec249ec6e39a8a86a97f20e9b))
+* **desktop:** implement Tauri v2 backend, native menus, and portable Rust auto-updater ([6dbaee4](https://github.com/Pi0up/ai-studio/commit/6dbaee40df2a5d4db435abe112fda27961930521))
+* **desktop:** integrate native mmd saving, EditStore registration, and menu shortcuts ([c9917c2](https://github.com/Pi0up/ai-studio/commit/c9917c234a4e49c46c59ec9f03d2f3e7a595c932))
+* **offline:** bundle Material Symbols and lazy Mermaid locally for modular and desktop builds ([8ea4cac](https://github.com/Pi0up/ai-studio/commit/8ea4cac1fb22e79e8f96318f110461cdbb5e4e96))
+
 ## [1.4.0](https://github.com/Pi0up/ai-studio/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 ### ✨ Features
