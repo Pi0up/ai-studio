@@ -17,6 +17,7 @@ import { WindowSplitter } from './window-splitter.js';
 import { parseMetadata, CURRENT_TEMPLATE_VERSION } from './metadata-parser.js';
 import {
   isDesktop,
+  openExternalUrl,
   pickProjectFolder,
   readProjectFolder,
   readDroppedPaths,
@@ -31,6 +32,70 @@ import { validateDiagram } from './validate.js';
 import { CanvasEditController, canCreateEdge } from './edit-interactions.js';
 
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
+export const APP_LICENSE = typeof __APP_LICENSE__ !== 'undefined' ? __APP_LICENSE__ : 'GPL-3.0';
+export const GITHUB_REPO_URL = 'https://github.com/Pi0up/ai-studio';
+export const GITHUB_LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
+
+export function getReleaseUrl(version = APP_VERSION) {
+  return `${GITHUB_REPO_URL}/releases/tag/v${version}`;
+}
+
+/**
+ * Initialise le pied de barre latérale (liens GitHub, licence, badge version)
+ * pour le Web/Standalone et pour l'application Desktop Tauri.
+ */
+export function initSidebarFooter({
+  dom = {},
+  body = typeof document !== 'undefined' ? document.body : null,
+  isDesktopMode = false,
+  version = APP_VERSION,
+  license = APP_LICENSE,
+  onOpenExternalUrl = openExternalUrl,
+  onCheckUpdates = null,
+} = {}) {
+  const releaseUrl = getReleaseUrl(version);
+
+  if (dom.sidebarGithubLink) {
+    dom.sidebarGithubLink.href = GITHUB_REPO_URL;
+  }
+  if (dom.sidebarLicenseLink) {
+    dom.sidebarLicenseLink.href = GITHUB_LICENSE_URL;
+    dom.sidebarLicenseLink.textContent = license;
+    dom.sidebarLicenseLink.title = `Licence ${license}`;
+  }
+  if (dom.sidebarAppVersion) {
+    dom.sidebarAppVersion.textContent = `v${version}`;
+    dom.sidebarAppVersion.href = releaseUrl;
+    dom.sidebarAppVersion.title = isDesktopMode
+      ? `v${version} — Cliquer pour vérifier les mises à jour`
+      : `Version v${version} — Voir la release sur GitHub`;
+  }
+
+  if (!isDesktopMode) {
+    return;
+  }
+
+  body?.classList?.add('is-desktop');
+
+  [dom.sidebarGithubLink, dom.sidebarLicenseLink].forEach((link) => {
+    if (!link) return;
+    link.addEventListener('click', (e) => {
+      e?.preventDefault?.();
+      onOpenExternalUrl(link.href);
+    });
+  });
+
+  if (dom.sidebarAppVersion) {
+    dom.sidebarAppVersion.setAttribute?.('role', 'button');
+    dom.sidebarAppVersion.classList?.add('clickable');
+    dom.sidebarAppVersion.addEventListener('click', (e) => {
+      e?.preventDefault?.();
+      if (typeof onCheckUpdates === 'function') {
+        onCheckUpdates();
+      }
+    });
+  }
+}
 
 class IaStudioApp {
   constructor() {
@@ -87,7 +152,11 @@ class IaStudioApp {
       emptyState: document.getElementById('empty-state'),
       emptyStateText: document.getElementById('empty-state-text'),
       btnWelcomeOpen: document.getElementById('btn-welcome-open'),
+      sidebarFooter: document.getElementById('sidebar-footer'),
+      sidebarGithubLink: document.getElementById('sidebar-github-link'),
+      sidebarLicenseLink: document.getElementById('sidebar-license-link'),
       sidebarAppVersion: document.getElementById('sidebar-app-version'),
+      btnTheme: document.getElementById('btn-theme'),
       svgWrapper: document.getElementById('svg-canvas-wrapper'),
       renderTarget: document.getElementById('render-target'),
       diagramList: document.getElementById('diagram-list'),
@@ -146,10 +215,14 @@ class IaStudioApp {
     };
 
     this.initTheme();
-    if (this.dom.sidebarAppVersion) {
-      this.dom.sidebarAppVersion.textContent = `v${APP_VERSION}`;
-      this.dom.sidebarAppVersion.title = `Version de l'application : v${APP_VERSION}`;
-    }
+    initSidebarFooter({
+      dom: this.dom,
+      isDesktopMode: isDesktop(),
+      version: APP_VERSION,
+      license: APP_LICENSE,
+      onOpenExternalUrl: openExternalUrl,
+      onCheckUpdates: () => this.updater?.checkNow({ interactive: true }),
+    });
     this.panZoom = new PanZoomEngine(this.dom.canvasViewport, this.dom.svgWrapper);
     if (this.dom.sidebar && this.dom.sidebarSplitter) {
       this.windowSplitter = new WindowSplitter(this.dom.sidebar, this.dom.sidebarSplitter);
@@ -261,13 +334,30 @@ class IaStudioApp {
       document.body.dataset.theme = 'light';
     }
 
-    document.getElementById('btn-theme')?.addEventListener('click', () => {
-      const current = document.body.dataset.theme;
-      const next = current === 'dark' ? 'light' : 'dark';
-      document.body.dataset.theme = next;
-      localStorage.setItem('ia_theme', next);
-      if (this.state.activeDiagram || this.state.activeUseCase) this.render({ preserveViewport: true });
-    });
+    this.applyThemeIcon(document.body.dataset.theme);
+    this.dom.btnTheme?.addEventListener('click', () => this.toggleTheme());
+  }
+
+  applyThemeIcon(theme) {
+    const btn = this.dom.btnTheme || document.getElementById('btn-theme');
+    if (!btn) return;
+    const isDark = theme === 'dark';
+    const icon = btn.querySelector('.material-symbols-outlined');
+    if (icon) {
+      icon.textContent = isDark ? 'light_mode' : 'dark_mode';
+    }
+    const label = isDark ? 'Passer en thème clair' : 'Passer en thème sombre';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
+  toggleTheme() {
+    const current = document.body.dataset.theme;
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.body.dataset.theme = next;
+    localStorage.setItem('ia_theme', next);
+    this.applyThemeIcon(next);
+    if (this.state.activeDiagram || this.state.activeUseCase) this.render({ preserveViewport: true });
   }
 
   initEventListeners() {
@@ -581,14 +671,6 @@ class IaStudioApp {
     });
     this.updater.start();
 
-    if (this.dom.sidebarAppVersion) {
-      this.dom.sidebarAppVersion.classList.add('clickable');
-      this.dom.sidebarAppVersion.title = `v${APP_VERSION} — Cliquer pour vérifier les mises à jour`;
-      this.dom.sidebarAppVersion.addEventListener('click', () => {
-        this.updater?.checkNow({ interactive: true });
-      });
-    }
-
     subscribeDesktopEvents({
       onMenuAction: (action) => this.handleDesktopMenuAction(action),
       onFileDrop: async (paths) => {
@@ -656,7 +738,7 @@ class IaStudioApp {
         this.panZoom.reset();
         break;
       case 'toggle-theme':
-        document.getElementById('btn-theme')?.click();
+        this.toggleTheme();
         break;
       case 'toggle-sidebar':
         this.dom.sidebar?.classList.toggle('collapsed');
