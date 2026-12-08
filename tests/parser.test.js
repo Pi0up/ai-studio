@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import { parseMermaidFile, cleanNodeTitle, parseKeyValues } from '../src/scripts/parser.js';
 
 describe('Parser - Directives Sémantiques %%@ & Nettoyage', () => {
@@ -74,5 +76,75 @@ flowchart TD
     expect(ast.edges.length).toBe(1);
     expect(ast.edges[0].kind).toBe('action');
     expect(ast.edges[0].ref).toBe('FEAT-CREATE');
+  });
+
+  it('enregistre les positions sourceMap, les 8 formes et le format CRLF/LF', () => {
+    const raw = [
+      '%%@file id=TEST kind=sitemap title="Test"',
+      '%%@tag T1 color=blue',
+      '%%@node N1 code=N1',
+      '%%@edge N1>N2 kind=navigation',
+      'flowchart TD',
+      '  N1(["Stadium"])',
+      '  N2["Rect"]',
+      '  N3{"Diamond"}',
+      '  N4{{"Hexagon"}}',
+      '  N5[["Subroutine"]]',
+      '  N6[/"Parallelogram"/]',
+      '  N7[("Cyl")]',
+      '  N8>"Flag"]',
+      '  N1 --> N2 -.->|"opt"| N3',
+    ].join('\r\n');
+
+    const ast = parseMermaidFile(raw, 'test.mmd');
+    expect(ast.eol).toBe('\r\n');
+    expect(ast.sourceMap.fileLines).toEqual([0]);
+    expect(ast.sourceMap.tagLines.T1).toBe(1);
+    expect(ast.sourceMap.nodeDirectiveLines.N1).toBe(2);
+    expect(ast.sourceMap.edgeDirectiveLines['N1>N2']).toEqual([3]);
+    expect(ast.sourceMap.flowchartLine).toBe(4);
+    expect(ast.sourceMap.nodeDeclLines.N1).toEqual({
+      lineIndex: 5,
+      indent: '  ',
+      shape: 'stadium',
+      rawLabel: 'Stadium',
+    });
+    expect(ast.nodes.N1.shape).toBe('stadium');
+    expect(ast.nodes.N2.shape).toBe('rect');
+    expect(ast.nodes.N3.shape).toBe('diamond');
+    expect(ast.nodes.N4.shape).toBe('hexagon');
+    expect(ast.nodes.N5.shape).toBe('subroutine');
+    expect(ast.nodes.N6.shape).toBe('parallelogram');
+    expect(ast.nodes.N7.shape).toBe('cyl');
+    expect(ast.nodes.N8.shape).toBe('flag');
+
+    expect(ast.sourceMap.edgeMermaidLines).toHaveLength(1);
+    expect(ast.sourceMap.edgeMermaidLines[0]).toEqual({
+      lineIndex: 13,
+      indent: '  ',
+      segments: [
+        { src: 'N1', dst: 'N2', arrow: '-->', label: '' },
+        { src: 'N2', dst: 'N3', arrow: '-.->', label: 'opt' },
+      ],
+    });
+    expect(ast.edges).toHaveLength(2);
+    expect(ast.edges[1]).toEqual({ src: 'N2', dst: 'N3', label: 'opt', kind: 'variant' });
+  });
+
+  it('indexe toutes les déclarations et arêtes de examples/eco-stays/*.mmd', () => {
+    const dir = path.resolve(__dirname, '../examples/eco-stays');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.mmd'));
+    expect(files.length).toBeGreaterThanOrEqual(10);
+
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(dir, file), 'utf-8');
+      const ast = parseMermaidFile(content, file);
+      expect(ast.sourceMap.flowchartLine).toBeGreaterThanOrEqual(0);
+      expect(ast.sourceMap.fileLines.length).toBeGreaterThanOrEqual(1);
+      for (const nodeId of Object.keys(ast.nodes)) {
+        expect(ast.sourceMap.nodeDeclLines[nodeId], `${file}: nodeDeclLines[${nodeId}]`).toBeDefined();
+      }
+      expect(ast.sourceMap.edgeMermaidLines.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -2,6 +2,18 @@
 
 Toutes les modifications notables apportées à ce projet sont consignées dans ce fichier.
 
+## [1.4.0](https://github.com/Pi0up/ai-studio/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+### ✨ Features
+
+* **canvas:** add graphical edit handles, drag-to-connect, and edit docs ([7e041a6](https://github.com/Pi0up/ai-studio/commit/7e041a6f47e4ac73712d4f873275aa655c3ec348))
+* **editor:** add fs-writer persistence, conflict modal, and edit toolbar ([f5a38d1](https://github.com/Pi0up/ai-studio/commit/f5a38d1c3632d842204bc7b049fbb9495bc7b1d9))
+* **editor:** add spec-guided diagram validator and vocabularies ([d30658d](https://github.com/Pi0up/ai-studio/commit/d30658d3ab799629f56f027bf431b7e63485631e))
+* **editor:** add surgical mmd text patcher with chained edge support ([78a5b0b](https://github.com/Pi0up/ai-studio/commit/78a5b0b20ae745bb5a340d1f8cc41b85b785e741))
+* **editor:** implement EditStore with undo/redo, dirty tracking, and ref checks ([674cf4c](https://github.com/Pi0up/ai-studio/commit/674cf4c5ca6d492bdd1e5955c7f05c2ef38d7998))
+* **inspector:** add guided attribute editing forms for nodes, edges, and file meta ([49106fc](https://github.com/Pi0up/ai-studio/commit/49106fcb21c94c4228a4f7b06c789f4382e6a126))
+* **parser:** track source line positions, node shapes, and chained mermaid edges ([6f9a7d0](https://github.com/Pi0up/ai-studio/commit/6f9a7d0a25de6d5bed07f397a5f76a7ff685df45))
+
 ## [1.3.0](https://github.com/Pi0up/ai-studio/compare/v1.2.0...v1.3.0) (2026-12-02)
 
 ### ✨ Features

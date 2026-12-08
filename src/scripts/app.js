@@ -25,6 +25,10 @@ import {
   subscribeDesktopEvents,
 } from './platform.js';
 import { DesktopUpdater } from './updater.js';
+import { EditStore } from './edit-store.js';
+import { saveDiagramFile } from './fs-writer.js';
+import { validateDiagram } from './validate.js';
+import { CanvasEditController, canCreateEdge } from './edit-interactions.js';
 
 export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
 
@@ -38,6 +42,7 @@ class IaStudioApp {
     this.currentUrlMap = {};
     this.desktopUnsubscribe = null;
     this.updater = null;
+    this.editStore = new EditStore();
 
     this.state = {
       diagrams: [],
@@ -58,6 +63,8 @@ class IaStudioApp {
       selectedRole: 'ALL',
       searchQuery: '',
       selectedNodeCode: null,
+      selectedEdge: null,
+      editMode: false,
       previousFlowRef: null,
 
       layers: {
@@ -121,6 +128,21 @@ class IaStudioApp {
       updateError: document.getElementById('update-error'),
       updateInstallBtn: document.getElementById('btn-install-update'),
       updateOpenUrlBtn: document.getElementById('btn-open-release-url'),
+      dirtyIndicator: document.getElementById('dirty-indicator'),
+      btnEditMode: document.getElementById('btn-edit-mode'),
+      editToolbarGroup: document.getElementById('edit-toolbar-group'),
+      btnUndo: document.getElementById('btn-undo'),
+      btnRedo: document.getElementById('btn-redo'),
+      btnEditMeta: document.getElementById('btn-edit-meta'),
+      btnNewDiagram: document.getElementById('btn-new-diagram'),
+      btnSaveDiagram: document.getElementById('btn-save-diagram'),
+      btnSaveAll: document.getElementById('btn-save-all'),
+      confirmModal: document.getElementById('confirm-modal'),
+      confirmModalTitle: document.getElementById('confirm-modal-title'),
+      confirmModalBody: document.getElementById('confirm-modal-body'),
+      confirmModalActions: document.getElementById('confirm-modal-actions'),
+      newDiagramModal: document.getElementById('new-diagram-modal'),
+      newDiagramForm: document.getElementById('new-diagram-form'),
     };
 
     this.initTheme();
@@ -138,6 +160,27 @@ class IaStudioApp {
       onSeeInFlows: (code) => this.resolveSeeInUserflows(code),
       onOpenSheet: (code) => this.openSheet(code),
       onOpenJourney: (pfId) => this.openJourneyById(pfId),
+      onUpdateNode: (filename, nodeId, patch) => {
+        this.editStore.execute(filename, { type: 'updateNode', nodeId, patch }, `Modifier ${nodeId}`);
+      },
+      onRenameCode: (filename, nodeId, oldCode, nextCode) => {
+        this.renameNodeCodeWithConfirmation(filename, nodeId, oldCode, nextCode);
+      },
+      onDeleteNode: (filename, nodeId) => {
+        this.deleteNodeWithConfirmation(filename, nodeId);
+      },
+      onAddChild: (filename, parentId) => {
+        this.addChildAndFocus(filename, parentId);
+      },
+      onUpdateEdge: (filename, src, dst, patch) => {
+        this.editStore.execute(filename, { type: 'updateEdge', src, dst, patch }, `Modifier lien ${src}>${dst}`);
+      },
+      onDeleteEdge: (filename, src, dst) => {
+        this.editStore.execute(filename, { type: 'removeEdge', src, dst }, `Supprimer lien ${src}>${dst}`);
+      },
+      onUpdateFileMeta: (filename, patch) => {
+        this.editStore.execute(filename, { type: 'updateMeta', patch }, `Métadonnées ${filename}`);
+      },
     });
 
     this.hoverCard = new HoverCardManager(this.dom.hoverCard, {
@@ -146,12 +189,59 @@ class IaStudioApp {
       onOpenSheet: (code) => this.openSheet(code),
     });
 
+    this.canvasEditor = new CanvasEditController(this.dom, this.panZoom, {
+      getState: () => this.state,
+      getAst: () => this.state.activeDiagram,
+      getLayout: () => this.currentLayout,
+      onAddChild: (nodeId) => {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn) this.addChildAndFocus(fn, nodeId);
+      },
+      onDeleteNode: (nodeId) => {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn) this.deleteNodeWithConfirmation(fn, nodeId);
+      },
+      onSelectEdge: (src, dst) => {
+        const diag = this.state.activeDiagram;
+        const edge = diag?.edges?.find((ed) => ed.src === src && ed.dst === dst);
+        if (edge) {
+          this.state.selectedEdge = { src, dst };
+          this.hoverCard.hide();
+          this.inspector.showEdge(edge, diag);
+        }
+      },
+      onCreateEdge: (srcId, dstId) => {
+        const diag = this.state.activeDiagram;
+        if (!diag) return;
+        const check = canCreateEdge(diag, srcId, dstId);
+        if (!check.allowed) {
+          const msg =
+            check.reason === 'duplicate_edge'
+              ? 'Cette liaison existe déjà.'
+              : check.reason === 'self_loop'
+              ? 'Impossible de relier un nœud à lui-même.'
+              : 'Liaison impossible.';
+          this.showToast(msg, 'error');
+          return;
+        }
+        const res = this.editStore.execute(
+          diag.filename,
+          { type: 'addEdge', edge: { src: srcId, dst: dstId, kind: check.defaultKind } },
+          `Relier ${srcId}>${dstId}`
+        );
+        if (res.ok) {
+          this.showToast(`Liaison ${srcId} ➔ ${dstId} ajoutée (${check.defaultKind}).`);
+        }
+      },
+    });
+
     this.initEventListeners();
     setupExportMenu(
       this.dom,
       () => this.state.activeDiagram || this.state.activeUseCase,
       (msg, type) => this.showToast(msg, type)
     );
+    this.editStore.subscribe((evt) => this.handleEditStoreEvent(evt));
 
     if (isDesktop()) {
       this.initDesktopIntegration();
@@ -210,6 +300,14 @@ class IaStudioApp {
 
     // Délégation unique des clics sur le canevas SVG (Cartes et En-têtes de pistes UC)
     this.dom.renderTarget?.addEventListener('click', (e) => {
+      if (
+        this.canvasEditor?.consumeSuppressClick() ||
+        e.target.closest('.edit-handle') ||
+        e.target.closest('.dg-edge-editable')
+      ) {
+        return;
+      }
+
       const trackHeader = e.target.closest('.uc-track-header-group');
       if (trackHeader) {
         e.stopPropagation();
@@ -387,6 +485,91 @@ class IaStudioApp {
     // Masquer Sidebar
     document.getElementById('btn-toggle-sidebar')?.addEventListener('click', () => {
       this.dom.sidebar.classList.toggle('collapsed');
+    });
+
+    // Contrôles d'édition (.mmd)
+    this.dom.btnEditMode?.addEventListener('click', () => this.toggleEditMode());
+    this.dom.btnUndo?.addEventListener('click', () => {
+      const fn = this.state.activeDiagram?.filename;
+      if (fn) this.editStore.undo(fn);
+    });
+    this.dom.btnRedo?.addEventListener('click', () => {
+      const fn = this.state.activeDiagram?.filename;
+      if (fn) this.editStore.redo(fn);
+    });
+    this.dom.btnEditMeta?.addEventListener('click', () => this.openFileMetaInspector());
+    this.dom.btnNewDiagram?.addEventListener('click', () => this.openNewDiagramModal());
+    this.dom.btnSaveDiagram?.addEventListener('click', () => {
+      const fn = this.state.activeDiagram?.filename;
+      if (fn) this.saveDiagram(fn);
+    });
+    this.dom.btnSaveAll?.addEventListener('click', () => this.saveAllDirtyDiagrams());
+
+    document.getElementById('btn-close-new-diagram')?.addEventListener('click', () => {
+      this.dom.newDiagramModal?.classList.remove('active');
+    });
+    document.getElementById('btn-cancel-new-diagram')?.addEventListener('click', () => {
+      this.dom.newDiagramModal?.classList.remove('active');
+    });
+    document.getElementById('new-diag-kind')?.addEventListener('change', (e) => {
+      const ufFields = document.getElementById('new-diag-uf-fields');
+      if (ufFields) ufFields.style.display = e.target.value === 'userflow' ? 'grid' : 'none';
+    });
+    this.dom.newDiagramForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.submitNewDiagramForm();
+    });
+
+    // Raccourcis clavier globaux (Ctrl+S, Ctrl+Z, Ctrl+Y, Suppr)
+    window.addEventListener('keydown', (e) => {
+      const tag = e.target?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
+      const fn = this.state.activeDiagram?.filename;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (fn && this.editStore.isDirty(fn)) {
+          e.preventDefault();
+          this.saveDiagram(fn);
+        }
+        return;
+      }
+
+      if (inInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (!fn || !this.state.editMode) return;
+        e.preventDefault();
+        if (e.shiftKey) this.editStore.redo(fn);
+        else this.editStore.undo(fn);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (!fn || !this.state.editMode) return;
+        e.preventDefault();
+        this.editStore.redo(fn);
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.state.editMode && fn) {
+        if (this.inspector.currentNodeId && this.inspector.currentMode === 'node') {
+          e.preventDefault();
+          this.deleteNodeWithConfirmation(fn, this.inspector.currentNodeId);
+        } else if (this.state.selectedEdge && this.inspector.currentMode === 'edge') {
+          e.preventDefault();
+          const { src, dst } = this.state.selectedEdge;
+          this.editStore.execute(fn, { type: 'removeEdge', src, dst }, `Supprimer lien ${src}>${dst}`);
+          this.state.selectedEdge = null;
+          this.inspector.hide();
+        }
+      }
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (this.editStore.hasAnyDirty()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
     });
   }
 
@@ -592,7 +775,13 @@ class IaStudioApp {
 
     if (window.showDirectoryPicker) {
       try {
-        const dirHandle = await window.showDirectoryPicker();
+        let dirHandle;
+        try {
+          dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (permErr) {
+          if (permErr?.name === 'AbortError') throw permErr;
+          dirHandle = await window.showDirectoryPicker();
+        }
         this.activeDirHandle = dirHandle;
         this.cachedFileList = null;
         await this.loadFromDirectoryHandle(dirHandle);
@@ -622,6 +811,7 @@ class IaStudioApp {
   }
 
   async initData() {
+    this.editStore.clear();
     this.state.diagrams = [];
     this.state.screenSheets = {};
     this.state.metadata = {};
@@ -687,7 +877,9 @@ class IaStudioApp {
                 if (fResp.ok) {
                   const text = await fResp.text();
                   if (text.includes('flowchart') || text.includes('graph')) {
-                    return parseMermaidFile(text, fname);
+                    const ast = parseMermaidFile(text, fname);
+                    this.editStore.registerDiagram(ast, { lastModified: null });
+                    return ast;
                   }
                 }
               } catch (err) {}
@@ -719,7 +911,9 @@ class IaStudioApp {
               if (fResp.ok) {
                 const text = await fResp.text();
                 if (text.includes('flowchart') || text.includes('graph')) {
-                  return parseMermaidFile(text, fname);
+                  const ast = parseMermaidFile(text, fname);
+                  this.editStore.registerDiagram(ast, { lastModified: null });
+                  return ast;
                 }
               }
             } catch (e) {}
@@ -845,7 +1039,9 @@ class IaStudioApp {
               if (typeof diagContent === 'string') {
                 const fname = diagName.endsWith('.mmd') ? diagName : `${diagName}.mmd`;
                 this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== fname);
-                this.state.diagrams.push(parseMermaidFile(diagContent, fname));
+                const ast = parseMermaidFile(diagContent, fname);
+                this.state.diagrams.push(ast);
+                this.editStore.registerDiagram(ast, { lastModified: null });
               }
             }
           }
@@ -865,7 +1061,9 @@ class IaStudioApp {
         try {
           const text = await file.text();
           this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== file.name);
-          this.state.diagrams.push(parseMermaidFile(text, file.name));
+          const ast = parseMermaidFile(text, file.name);
+          this.state.diagrams.push(ast);
+          this.editStore.registerDiagram(ast, { lastModified: file.lastModified ?? null });
         } catch (err) {
           console.warn('Erreur parsing .mmd:', err);
         }
@@ -893,6 +1091,7 @@ class IaStudioApp {
   }
 
   async loadFromDirectoryHandle(dirHandle) {
+    this.editStore.clear();
     this.state.diagrams = [];
     this.state.screenSheets = {};
     this.state.metadata = {};
@@ -903,8 +1102,11 @@ class IaStudioApp {
     for await (const entry of dirHandle.values()) {
       if (entry.kind === 'file' && entry.name.endsWith('.mmd')) {
         tasks.push(
-          entry.getFile().then((f) => f.text()).then((text) => {
-            this.state.diagrams.push(parseMermaidFile(text, entry.name));
+          entry.getFile().then(async (f) => {
+            const text = await f.text();
+            const ast = parseMermaidFile(text, entry.name);
+            this.state.diagrams.push(ast);
+            this.editStore.registerDiagram(ast, { lastModified: f.lastModified ?? null });
           })
         );
       } else if (entry.kind === 'file' && (entry.name === 'metadata.json' || entry.name.endsWith('.metadata.json'))) {
@@ -944,6 +1146,7 @@ class IaStudioApp {
   }
 
   async loadFromFileList(files) {
+    this.editStore.clear();
     this.state.diagrams = [];
     this.state.screenSheets = {};
     this.state.metadata = {};
@@ -954,7 +1157,9 @@ class IaStudioApp {
       files.map(async (file) => {
         if (file.name.endsWith('.mmd')) {
           const text = await file.text();
-          this.state.diagrams.push(parseMermaidFile(text, file.name));
+          const ast = parseMermaidFile(text, file.name);
+          this.state.diagrams.push(ast);
+          this.editStore.registerDiagram(ast, { lastModified: file.lastModified ?? null });
         } else if (file.name === 'metadata.json' || file.name.endsWith('.metadata.json')) {
           const parsed = parseMetadata(await file.text());
           this.applyParsedMetadata(parsed);
@@ -1122,20 +1327,10 @@ class IaStudioApp {
       });
     });
 
-    // 4. Contrôles structurels
-    userflows.forEach((uf) => {
-      Object.values(uf.nodes).forEach((node) => {
-        if (node.type === 'ECR') {
-          const code = node.code || node.id;
-          const found = Boolean(this.state.sitemapNodes[code]);
-          if (!found) {
-            this.state.diagnostics.push({
-              level: 'warning',
-              msg: `Écran [${code}] dans '${uf.meta.title}' absent de l'arborescence.`,
-            });
-          }
-        }
-      });
+    // 4. Contrôles structurels (validation guidée par la spec)
+    this.state.diagrams.forEach((diag) => {
+      const { diagnostics } = validateDiagram(diag, { sitemapNodes: this.state.sitemapNodes });
+      this.state.diagnostics.push(...diagnostics);
     });
 
     if (this.dom.diagBadge) {
@@ -1151,17 +1346,21 @@ class IaStudioApp {
   switchDiagram(diag) {
     this.state.activeDiagram = diag;
     this.state.activeUseCase = null;
+    this.state.selectedEdge = null;
     this.inspector.hide();
     this.render();
     this.highlightActiveSidebarItem();
+    this.updateEditToolbar();
   }
 
   switchUseCase(uc) {
     this.state.activeUseCase = uc;
     this.state.activeDiagram = null;
+    this.state.selectedEdge = null;
     this.inspector.hide();
     this.render();
     this.highlightActiveSidebarItem();
+    this.updateEditToolbar();
   }
 
   openJourneyById(pfId) {
@@ -1454,12 +1653,13 @@ class IaStudioApp {
         this.dom.diagramList.appendChild(secLabel);
 
         sitemaps.forEach((diag) => {
+          const isDirty = this.editStore.isDirty(diag.filename);
           const item = document.createElement('div');
           item.className = `diagram-item ${this.state.activeDiagram === diag ? 'active' : ''}`;
           item.setAttribute('data-id', diag.meta.id);
           item.innerHTML = `
             <div class="item-header">
-              <span class="item-title">${diag.meta.title || diag.filename}</span>
+              <span class="item-title">${isDirty ? '<span class="dirty-dot" title="Non enregistré"></span>' : ''}${diag.meta.title || diag.filename}</span>
               <span class="item-badge badge-sitemap">${diag.meta.view || 'sitemap'}</span>
             </div>
             <div class="item-desc">${Object.keys(diag.nodes).length} nœuds${diag.meta.role ? ` · ${diag.meta.role}` : ''}</div>
@@ -1546,6 +1746,7 @@ class IaStudioApp {
             }
 
             const pfItem = document.createElement('div');
+            const isDirty = this.editStore.isDirty(pfDiag.filename);
             pfItem.className = `uc-journey-item ${this.state.activeDiagram === pfDiag ? 'active' : ''}`;
             pfItem.setAttribute('data-id', pfDiag.meta.id);
 
@@ -1554,7 +1755,7 @@ class IaStudioApp {
 
             pfItem.innerHTML = `
               <div class="item-header">
-                <span class="item-title" title="${pfDiag.meta.title || pfDiag.filename}">${pfDiag.meta.title || pfDiag.filename}</span>
+                <span class="item-title" title="${pfDiag.meta.title || pfDiag.filename}">${isDirty ? '<span class="dirty-dot" title="Non enregistré"></span>' : ''}${pfDiag.meta.title || pfDiag.filename}</span>
                 <span class="item-badge ${badgeClass}">${badgeLabel}</span>
               </div>
               <div class="item-desc">${pfDiag.meta.id} · ${stepCount} étapes${branchInfo}</div>
@@ -1721,6 +1922,381 @@ class IaStudioApp {
       </div>
     `;
     this.dom.legendContent.innerHTML = html;
+  }
+
+  toggleEditMode() {
+    this.state.editMode = !this.state.editMode;
+    if (this.state.editMode) {
+      // S'assurer que l'édition porte sur le graphe complet (non contracté et hors vue Mermaid brute)
+      let layerReset = false;
+      if (this.state.layers.mermaid) {
+        this.state.layers.mermaid = false;
+        const cb = document.getElementById('layer-mermaid');
+        if (cb) cb.checked = false;
+        layerReset = true;
+      }
+      if (!this.state.layers.actions) {
+        this.state.layers.actions = true;
+        const cb = document.getElementById('layer-actions');
+        if (cb) cb.checked = true;
+        layerReset = true;
+      }
+      if (!this.state.layers.attentes) {
+        this.state.layers.attentes = true;
+        const cb = document.getElementById('layer-attentes');
+        if (cb) cb.checked = true;
+        layerReset = true;
+      }
+      if (this.state.activeUseCase) {
+        this.showToast("Mode édition activé : isolez un parcours (UC) pour modifier son graphe.");
+      }
+      if (layerReset && (this.state.activeDiagram || this.state.activeUseCase)) {
+        this.render({ preserveViewport: true });
+      }
+    }
+
+    this.updateEditToolbar();
+    if (this.state.activeDiagram || this.state.activeUseCase) {
+      this.render({ preserveViewport: true });
+      if (this.inspector.currentMode === 'node' && this.inspector.currentNodeId && this.currentRenderAst?.nodes[this.inspector.currentNodeId]) {
+        this.inspector.show(this.inspector.currentNodeId, this.currentRenderAst, this.state, this.currentUrlMap, { center: false });
+      }
+    }
+  }
+
+  updateEditToolbar() {
+    const fn = this.state.activeDiagram?.filename || null;
+    const isDirty = fn ? this.editStore.isDirty(fn) : false;
+    const dirtyFiles = this.editStore.getDirtyFilenames();
+    const isUcView = Boolean(this.state.activeUseCase);
+
+    if (this.dom.btnEditMode) {
+      this.dom.btnEditMode.classList.toggle('edit-active', this.state.editMode);
+    }
+    if (this.dom.editToolbarGroup) {
+      this.dom.editToolbarGroup.style.display = this.state.editMode || dirtyFiles.length > 0 ? 'inline-flex' : 'none';
+    }
+    if (this.dom.dirtyIndicator) {
+      this.dom.dirtyIndicator.style.display = isDirty ? 'inline-flex' : 'none';
+    }
+    if (this.dom.btnUndo) {
+      this.dom.btnUndo.disabled = !this.state.editMode || isUcView || !fn || !this.editStore.canUndo(fn);
+    }
+    if (this.dom.btnRedo) {
+      this.dom.btnRedo.disabled = !this.state.editMode || isUcView || !fn || !this.editStore.canRedo(fn);
+    }
+    if (this.dom.btnEditMeta) {
+      this.dom.btnEditMeta.disabled = !this.state.editMode || isUcView || !fn;
+    }
+    if (this.dom.btnSaveDiagram) {
+      this.dom.btnSaveDiagram.disabled = !fn || !isDirty;
+    }
+    if (this.dom.btnSaveAll) {
+      this.dom.btnSaveAll.style.display = dirtyFiles.length > 1 ? 'inline-flex' : 'none';
+      this.dom.btnSaveAll.textContent = `Tout enregistrer (${dirtyFiles.length})`;
+    }
+  }
+
+  handleEditStoreEvent(evt) {
+    if (evt.type === 'change' || evt.type === 'undo' || evt.type === 'redo' || evt.type === 'reload') {
+      const idx = this.state.diagrams.findIndex((d) => d.filename === evt.filename);
+      if (idx >= 0) {
+        this.state.diagrams[idx] = evt.ast;
+      } else {
+        this.state.diagrams.push(evt.ast);
+      }
+      if (this.state.activeDiagram?.filename === evt.filename) {
+        this.state.activeDiagram = evt.ast;
+      }
+      this.buildGlobalIndex();
+      this.updateRoleOptions();
+      this.updateSidebar();
+      this.updateEditToolbar();
+
+      if (this.state.activeDiagram?.filename === evt.filename) {
+        this.render({ preserveViewport: true });
+        if (this.inspector.currentMode === 'node' && this.inspector.currentNodeId) {
+          if (evt.ast.nodes[this.inspector.currentNodeId]) {
+            this.inspector.show(this.inspector.currentNodeId, this.currentRenderAst, this.state, this.currentUrlMap, { center: false });
+          } else {
+            this.inspector.hide();
+          }
+        } else if (this.inspector.currentMode === 'edge' && this.state.selectedEdge) {
+          const { src, dst } = this.state.selectedEdge;
+          const nextEdge = evt.ast.edges.find((e) => e.src === src && e.dst === dst);
+          if (nextEdge) {
+            this.inspector.showEdge(nextEdge, evt.ast);
+          } else {
+            this.state.selectedEdge = null;
+            this.inspector.hide();
+          }
+        } else if (this.inspector.currentMode === 'file') {
+          this.inspector.showFileMeta(evt.ast);
+        }
+      }
+    } else if (evt.type === 'create') {
+      if (!this.state.diagrams.some((d) => d.filename === evt.filename)) {
+        this.state.diagrams.push(evt.ast);
+      }
+      this.sortDiagramsDeterministically();
+      this.buildGlobalIndex();
+      this.updateRoleOptions();
+      this.updateSidebar();
+      this.updateEditToolbar();
+    } else if (evt.type === 'save' || evt.type === 'clear') {
+      this.updateSidebar();
+      this.updateEditToolbar();
+    }
+  }
+
+  showConfirmModal({ title = 'Confirmation', html = '', buttons = [] } = {}) {
+    return new Promise((resolve) => {
+      const modal = this.dom.confirmModal;
+      if (!modal) {
+        resolve('cancel');
+        return;
+      }
+
+      if (this.dom.confirmModalTitle) {
+        this.dom.confirmModalTitle.innerHTML = `<span class="material-symbols-outlined icon-sm" style="color:#f59e0b;">warning</span> ${title}`;
+      }
+      if (this.dom.confirmModalBody) {
+        this.dom.confirmModalBody.innerHTML = html;
+      }
+      if (this.dom.confirmModalActions) {
+        this.dom.confirmModalActions.innerHTML = '';
+        buttons.forEach((btn) => {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = `btn-tool ${btn.variant || ''}`;
+          el.textContent = btn.label;
+          el.addEventListener('click', () => {
+            modal.classList.remove('active');
+            resolve(btn.value);
+          });
+          this.dom.confirmModalActions.appendChild(el);
+        });
+      }
+
+      const closeBtn = document.getElementById('btn-close-confirm');
+      if (closeBtn) {
+        closeBtn.onclick = () => {
+          modal.classList.remove('active');
+          resolve('cancel');
+        };
+      }
+
+      modal.classList.add('active');
+    });
+  }
+
+  async saveDiagram(filename, { forceOverwrite = false } = {}) {
+    const entry = this.editStore.getEntry(filename);
+    if (!entry) return false;
+
+    const { errors } = validateDiagram(entry.ast, { sitemapNodes: this.state.sitemapNodes });
+    if (errors.length > 0) {
+      this.showToast(`Enregistrement bloqué : ${errors.length} erreur(s) structurelle(s).`, 'error');
+      this.showDiagnosticsModal();
+      return false;
+    }
+
+    try {
+      const res = await saveDiagramFile({
+        dirHandle: this.activeDirHandle,
+        filename,
+        text: entry.currentText,
+        originalText: entry.originalText,
+        lastModified: entry.lastModified,
+        forceOverwrite,
+      });
+
+      if (!res.ok && res.reason === 'conflict') {
+        const choice = await this.showConfirmModal({
+          title: `Conflit sur disque : ${filename}`,
+          html: `
+            <p>Le fichier <code>${filename}</code> a été modifié sur disque par un autre outil depuis son chargement.</p>
+            <p style="margin-top:8px;color:var(--text-muted);">Voulez-vous écraser la version du disque avec vos modifications, ou recharger le fichier depuis le disque ?</p>
+          `,
+          buttons: [
+            { label: 'Annuler', value: 'cancel' },
+            { label: 'Recharger du disque', value: 'reload' },
+            { label: 'Écraser', value: 'overwrite', variant: 'danger' },
+          ],
+        });
+
+        if (choice === 'overwrite') {
+          return this.saveDiagram(filename, { forceOverwrite: true });
+        }
+        if (choice === 'reload') {
+          this.editStore.reloadDiagram(filename, res.diskText, res.diskLastModified);
+          this.showToast(`Fichier ${filename} rechargé depuis le disque.`);
+        }
+        return false;
+      }
+
+      this.editStore.markSaved(filename, { lastModified: res.lastModified });
+      if (res.mode === 'fs') {
+        this.showToast(`Enregistré sur disque : ${filename}`);
+      } else {
+        this.showToast(`Téléchargé (${filename}) — remplacez le fichier dans votre dossier.`);
+      }
+      return true;
+    } catch (err) {
+      this.showToast(`Erreur lors de l'enregistrement de ${filename} : ${err.message}`, 'error');
+      return false;
+    }
+  }
+
+  async saveAllDirtyDiagrams() {
+    const dirtyFiles = this.editStore.getDirtyFilenames();
+    let saved = 0;
+    for (const fn of dirtyFiles) {
+      const ok = await this.saveDiagram(fn);
+      if (ok) saved++;
+    }
+    if (saved > 0 && dirtyFiles.length > 1) {
+      this.showToast(`${saved}/${dirtyFiles.length} fichier(s) enregistré(s).`);
+    }
+  }
+
+  openNewDiagramModal() {
+    const modal = this.dom.newDiagramModal;
+    if (!modal) return;
+    const projectInput = document.getElementById('new-diag-project');
+    if (projectInput && this.state.metadataHeader?.project) {
+      projectInput.value = this.state.metadataHeader.project;
+    }
+    modal.classList.add('active');
+  }
+
+  submitNewDiagramForm() {
+    const kind = document.getElementById('new-diag-kind')?.value || 'userflow';
+    const rawId = (document.getElementById('new-diag-id')?.value || '').trim().replace(/\.mmd$/, '');
+    const title = (document.getElementById('new-diag-title')?.value || '').trim();
+    const project = (document.getElementById('new-diag-project')?.value || 'PROJECT').trim();
+    const uc = (document.getElementById('new-diag-uc')?.value || 'UC-DEFAULT').trim();
+    const statut = document.getElementById('new-diag-statut')?.value || 'nominal';
+
+    if (!rawId || !title) {
+      this.showToast('Identifiant et titre requis.', 'error');
+      return;
+    }
+
+    const filename = `${rawId}.mmd`;
+    const res = this.editStore.createNewDiagram({
+      filename,
+      kind,
+      id: rawId,
+      title,
+      project,
+      uc,
+      statut,
+    });
+
+    if (!res.ok) {
+      this.showToast(`Impossible de créer ${filename} (${res.reason}).`, 'error');
+      return;
+    }
+
+    this.dom.newDiagramModal?.classList.remove('active');
+    this.dom.newDiagramForm?.reset();
+    if (!this.state.editMode) this.state.editMode = true;
+    this.switchDiagram(res.ast);
+    this.showToast(`Diagramme ${filename} créé.`);
+  }
+
+  openFileMetaInspector() {
+    const diag = this.state.activeDiagram;
+    if (!diag || !this.state.editMode) return;
+    if (typeof this.inspector.showFileMeta === 'function') {
+      this.inspector.showFileMeta(diag, this.state);
+    } else {
+      this.showToast('Édition des métadonnées disponible à l’étape suivante.');
+    }
+  }
+
+  async confirmExternalReferencesIfNeeded(code, filename, actionDesc, confirmLabel) {
+    const refs = this.editStore.findExternalReferences(
+      code,
+      filename,
+      this.state.diagrams,
+      this.state.metadata,
+      this.state.screenSheets
+    );
+
+    if (refs.total === 0) return true;
+
+    const items = [
+      ...refs.diagrams.map((d) => `<li>Diagramme <code>${d.filename}</code> (nœud <code>${d.nodeId}</code>)</li>`),
+      ...(refs.inMetadata ? ['<li>Entrée dans <code>metadata.json</code></li>'] : []),
+      ...(refs.hasScreenSheet ? [`<li>Fiche écran <code>screen-${code.replace(/[:@!#]/g, '_')}.md</code></li>`] : []),
+    ].join('');
+
+    const choice = await this.showConfirmModal({
+      title: `Références détectées pour [${code}]`,
+      html: `
+        <p>${actionDesc} laissera des références externes non modifiées :</p>
+        <ul class="confirm-ref-list">${items}</ul>
+      `,
+      buttons: [
+        { label: 'Annuler', value: 'cancel' },
+        { label: confirmLabel, value: 'confirm', variant: 'danger' },
+      ],
+    });
+    return choice === 'confirm';
+  }
+
+  async renameNodeCodeWithConfirmation(filename, nodeId, oldCode, nextCode) {
+    const ok = await this.confirmExternalReferencesIfNeeded(
+      oldCode,
+      filename,
+      `Renommer <strong>${oldCode}</strong> en <strong>${nextCode}</strong>`,
+      'Renommer quand même'
+    );
+    if (!ok) {
+      // Restaure la valeur affichée dans l'inspecteur
+      if (this.currentRenderAst) {
+        this.inspector.show(nodeId, this.currentRenderAst, this.state, this.currentUrlMap, { center: false });
+      }
+      return;
+    }
+    this.editStore.execute(filename, { type: 'updateNode', nodeId, patch: { code: nextCode } }, `Renommer ${oldCode} → ${nextCode}`);
+  }
+
+  addChildAndFocus(filename, parentId) {
+    const res = this.editStore.addChildNode(filename, parentId);
+    if (!res.ok) {
+      this.showToast(`Impossible d'ajouter le nœud (${res.reason}).`, 'error');
+      return;
+    }
+    if (this.currentRenderAst?.nodes?.[res.nodeId]) {
+      this.inspector.show(res.nodeId, this.currentRenderAst, this.state, this.currentUrlMap, {
+        center: false,
+        focusField: 'label',
+      });
+    }
+  }
+
+  async deleteNodeWithConfirmation(filename, nodeId) {
+    const ast = this.editStore.getAst(filename);
+    const node = ast?.nodes?.[nodeId];
+    if (!node) return;
+    const code = node.code || nodeId;
+
+    const ok = await this.confirmExternalReferencesIfNeeded(
+      code,
+      filename,
+      `Supprimer <strong>${code}</strong>`,
+      'Supprimer quand même'
+    );
+    if (!ok) return;
+
+    const res = this.editStore.execute(filename, { type: 'removeNode', nodeId }, `Supprimer ${code}`);
+    if (res.ok) {
+      this.inspector.hide();
+      this.showToast(`Nœud ${code} supprimé.`);
+    }
   }
 }
 

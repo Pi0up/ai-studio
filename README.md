@@ -16,6 +16,19 @@ Compilé sous la forme d'un **fichier HTML unique et autonome** (`index.html`), 
 - **Arborescences & Parcours unifiés** : Visualisation claire des sitemaps et des flux utilisateurs (empilement vertical des cas d'usage, flux nominaux, variantes et segments).
 - **Navigation transversale** : Passerelle instantanée entre un écran dans l'arborescence et ses apparitions dans les parcours utilisateurs.
 - **Inspecteur latéral & Filtrage** : Exploration détaillée des écrans, actions, conditions, métadonnées métier et masquage dynamique par calques.
+- **Mode édition des diagrammes (`.mmd`)** : Modification graphique et par formulaires des arborescences et parcours directement dans le studio.
+
+## Mode édition des diagrammes (`.mmd`)
+
+Le bouton **Éditer** dans la barre supérieure active l'édition des fichiers `.mmd` (sitemaps et userflows isolés) :
+
+- **Manipulation graphique sur le canevas** : poignées **+** (ajouter une page enfant ou étape suivante), **●** (glisser-déposer vers une autre carte pour créer un lien), **✕** (supprimer un nœud), et clic sur un lien pour modifier sa nature (`kind`), son libellé ou le supprimer.
+- **Édition guidée par la spec** : l'inspecteur latéral propose les vocabulaires contrôlés (`type`, `access`, `obs`, `persist`, `kind`, rôles, rupture `⏸`) ainsi que l'édition des métadonnées de fichier (`%%@file`) et la création de nouveaux fichiers `.mmd`.
+- **Patch chirurgical** : seules les lignes concernées du fichier `.mmd` sont modifiées (directives `%%@` et lignes Mermaid synchronisées), en préservant les commentaires libres `%%`, l'indentation et les fins de ligne (`LF`/`CRLF`). Les chaînes d'arêtes (`A --> B --> C`) sont scindées proprement en cas de suppression intermédiaire.
+- **Persistance & garde-fous** :
+  - **Chrome / Edge** : écriture directe dans le dossier ouvert via la *File System Access API*, avec détection de conflit si le fichier a changé sur disque (`Écraser / Recharger / Annuler`).
+  - **Autres navigateurs (Firefox / Safari)** : repli automatique vers le téléchargement du fichier `.mmd`.
+  - **Historique & Validation** : `Ctrl+Z` (Annuler), `Ctrl+Y` / `Ctrl+Shift+Z` (Rétablir), `Ctrl+S` (Enregistrer), `Suppr` (Supprimer la sélection), indicateur *Non enregistré*, confirmation en cas de références externes orphelines, et blocage de la sauvegarde uniquement sur erreurs de syntaxe ou de structure.
 
 ---
 
