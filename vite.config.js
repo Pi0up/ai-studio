@@ -54,6 +54,17 @@ function htmlMinifierPlugin() {
   };
 }
 
+function htmlOfflinePlugin() {
+  return {
+    name: 'vite:html-strip-cdn',
+    transformIndexHtml(html) {
+      return html
+        .replace(/<link[^>]*href="https:\/\/fonts\.googleapis\.com[^"]*"[^>]*\/?>\s*/gi, '')
+        .replace(/<script[^>]*src="https:\/\/cdn\.jsdelivr\.net\/npm\/mermaid[^"]*"[^>]*><\/script>\s*/gi, '');
+    },
+  };
+}
+
 const publicDir = fs.existsSync(resolve(__dirname, 'public')) ? resolve(__dirname, 'public') : false;
 
 export default defineConfig({
@@ -62,9 +73,11 @@ export default defineConfig({
   publicDir,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __OFFLINE_BUNDLE__: JSON.stringify(true),
   },
   plugins: [
     htmlVersionPlugin(),
+    htmlOfflinePlugin(),
     htmlMinifierPlugin(),
   ],
   esbuild: {

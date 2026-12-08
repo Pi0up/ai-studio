@@ -49,7 +49,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "node -e \"const cp = require('child_process'); cp.execSync('npm run build', { stdio: 'inherit' }); if (process.platform === 'win32') { cp.execSync('powershell Compress-Archive -Path dist/* -DestinationPath information-architecture-studio-v${nextRelease.version}.zip -Force', { stdio: 'inherit' }); } else { cp.execSync('cd dist && zip -r ../information-architecture-studio-v${nextRelease.version}.zip ./* && cd ..', { stdio: 'inherit' }); }\""
+        "prepareCmd": "node -e \"const cp = require('child_process'); cp.execSync('node scripts/sync-desktop-version.mjs', { stdio: 'inherit' }); cp.execSync('npm run build', { stdio: 'inherit' }); if (process.platform === 'win32') { cp.execSync('powershell Compress-Archive -Path dist/* -DestinationPath information-architecture-studio-v${nextRelease.version}.zip -Force', { stdio: 'inherit' }); } else { cp.execSync('cd dist && zip -r ../information-architecture-studio-v${nextRelease.version}.zip ./* && cd ..', { stdio: 'inherit' }); }\"",
+        "publishCmd": "node -e \"require('fs').writeFileSync('.release-version', '${nextRelease.version}', 'utf8')\""
       }
     ],
     [
@@ -58,7 +59,10 @@
         "assets": [
           "CHANGELOG.md",
           "package.json",
-          "package-lock.json"
+          "package-lock.json",
+          "src-tauri/tauri.conf.json",
+          "src-tauri/Cargo.toml",
+          "src-tauri/Cargo.lock"
         ],
         "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
       }

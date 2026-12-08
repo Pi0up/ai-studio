@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ia-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="55%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <radialGradient id="ia-glow" cx="30%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#ia-bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#ia-glow)"/>
+  <rect x="68" y="68" width="888" height="888" rx="196" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="8"/>
+
+  <!-- Geometric Hub Network Motif -->
+  <g stroke="#ffffff" stroke-width="34" stroke-linecap="round" opacity="0.9">
+    <line x1="512" y1="490" x2="512" y2="290"/>
+    <line x1="512" y1="490" x2="310" y2="380"/>
+    <line x1="512" y1="490" x2="714" y2="380"/>
+    <line x1="512" y1="490" x2="352" y2="695"/>
+    <line x1="512" y1="490" x2="672" y2="695"/>
+  </g>
+
+  <g fill="#ffffff">
+    <circle cx="512" cy="490" r="82"/>
+    <circle cx="512" cy="272" r="52"/>
+    <circle cx="294" cy="370" r="46"/>
+    <circle cx="730" cy="370" r="46"/>
+    <circle cx="342" cy="706" r="48"/>
+    <circle cx="682" cy="706" r="48"/>
+  </g>
+</svg>

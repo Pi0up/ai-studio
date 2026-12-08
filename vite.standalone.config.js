@@ -68,6 +68,13 @@ export default defineConfig({
   publicDir: false,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __OFFLINE_BUNDLE__: JSON.stringify(false),
+  },
+  resolve: {
+    alias: {
+      'material-symbols/outlined.css': resolve(__dirname, 'src/scripts/empty-module.js'),
+      mermaid: resolve(__dirname, 'src/scripts/empty-module.js'),
+    },
   },
   plugins: [
     htmlVersionPlugin(),

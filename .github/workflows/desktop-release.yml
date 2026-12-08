@@ -1,0 +1,227 @@
+name: Desktop Release (Windows & macOS Portable)
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag GitHub Release cible (ex: v1.4.0). Laisser vide pour générer les artefacts sans publier.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build Desktop (${{ matrix.arch_label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            platform_key: windows-x86_64
+            arch_label: windows-x64
+            is_windows: true
+          - os: macos-latest
+            rust_target: aarch64-apple-darwin
+            platform_key: darwin-aarch64
+            arch_label: macos-arm64
+            is_windows: false
+          - os: macos-latest
+            rust_target: x86_64-apple-darwin
+            platform_key: darwin-x86_64
+            arch_label: macos-x64
+            is_windows: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.rust_target }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Read app version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build Windows portable executable
+        if: matrix.is_windows
+        shell: pwsh
+        # Pour activer Authenticode plus tard : configurer WINDOWS_SIGN_THUMBPRINT / PFX ici
+        run: |
+          npx tauri build --no-bundle --target ${{ matrix.rust_target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path release-artifacts, platform-meta | Out-Null
+          $ver = "${{ steps.meta.outputs.version }}"
+          $srcExe = "src-tauri/target/${{ matrix.rust_target }}/release/information-architecture-studio.exe"
+          $outName = "Information-Architecture-Studio-v$ver-windows-x64.exe"
+          $outPath = "release-artifacts/$outName"
+          Copy-Item $srcExe $outPath -Force
+
+          $hash = (Get-FileHash $outPath -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item $outPath).Length
+          @{
+            platform = "${{ matrix.platform_key }}"
+            filename = $outName
+            sha256 = $hash
+            size = $size
+          } | ConvertTo-Json | Set-Content -Path "platform-meta/platform-${{ matrix.platform_key }}.json" -Encoding UTF8
+
+      - name: Build macOS portable bundle (.dmg & .app.zip)
+        if: "!matrix.is_windows"
+        shell: bash
+        # Pour activer Apple Developer ID + notarisation plus tard :
+        # env:
+        #   APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+        #   APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        #   APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        #   APPLE_ID: ${{ secrets.APPLE_ID }}
+        #   APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        #   APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          npx tauri build --bundles app,dmg --target "${{ matrix.rust_target }}"
+
+          mkdir -p release-artifacts platform-meta
+          VER="${{ steps.meta.outputs.version }}"
+          ARCH="${{ matrix.arch_label }}"
+
+          DMG_SRC=$(find "src-tauri/target/${{ matrix.rust_target }}/release/bundle/dmg" -maxdepth 1 -name "*.dmg" | head -n 1)
+          if [ -n "$DMG_SRC" ]; then
+            cp "$DMG_SRC" "release-artifacts/Information-Architecture-Studio-v${VER}-${ARCH}.dmg"
+          fi
+
+          APP_SRC="src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos/Information Architecture Studio.app"
+          ZIP_NAME="Information-Architecture-Studio-v${VER}-${ARCH}.app.zip"
+          ZIP_PATH="release-artifacts/${ZIP_NAME}"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_SRC" "$ZIP_PATH"
+
+          HASH=$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')
+          SIZE=$(wc -c < "$ZIP_PATH" | tr -d ' ')
+          cat <<EOF > "platform-meta/platform-${{ matrix.platform_key }}.json"
+          {
+            "platform": "${{ matrix.platform_key }}",
+            "filename": "${ZIP_NAME}",
+            "sha256": "${HASH}",
+            "size": ${SIZE}
+          }
+          EOF
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.arch_label }}
+          path: release-artifacts/*
+          retention-days: 14
+
+      - name: Upload platform metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-meta-${{ matrix.platform_key }}
+          path: platform-meta/*.json
+          retention-days: 14
+
+      - name: Attach desktop binaries to GitHub Release
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.release_tag }}" release-artifacts/* --clobber
+
+  finalize-release:
+    name: Publish Update Manifest (latest.json)
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download platform metadata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: platform-meta-*
+          path: platform-meta
+          merge-multiple: true
+
+      - name: Read app version
+        id: ver
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "${{ inputs.release_tag }}" ]; then
+            gh release view "${{ inputs.release_tag }}" --json body --jq .body > release-notes.md || touch release-notes.md
+          else
+            touch release-notes.md
+          fi
+
+      - name: Generate latest.json
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="v${{ steps.ver.outputs.version }}"
+          fi
+          node scripts/generate-update-manifest.mjs \
+            --version "${{ steps.ver.outputs.version }}" \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --notes-file release-notes.md \
+            --inputs-dir platform-meta \
+            --output latest.json
+
+      - name: Upload latest.json artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-update-manifest
+          path: latest.json
+          retention-days: 14
+
+      - name: Upload latest.json to GitHub Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.release_tag }}" latest.json --clobber

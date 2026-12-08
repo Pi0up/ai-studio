@@ -26,6 +26,7 @@ Le bouton **Éditer** dans la barre supérieure active l'édition des fichiers `
 - **Édition guidée par la spec** : l'inspecteur latéral propose les vocabulaires contrôlés (`type`, `access`, `obs`, `persist`, `kind`, rôles, rupture `⏸`) ainsi que l'édition des métadonnées de fichier (`%%@file`) et la création de nouveaux fichiers `.mmd`.
 - **Patch chirurgical** : seules les lignes concernées du fichier `.mmd` sont modifiées (directives `%%@` et lignes Mermaid synchronisées), en préservant les commentaires libres `%%`, l'indentation et les fins de ligne (`LF`/`CRLF`). Les chaînes d'arêtes (`A --> B --> C`) sont scindées proprement en cas de suppression intermédiaire.
 - **Persistance & garde-fous** :
+  - **Application Desktop (Windows & macOS)** : écriture directe sur disque dans le dossier ouvert avec détection de conflit (`Écraser / Recharger / Annuler`), ou dialogue natif « Enregistrer sous… » pour un diagramme sans dossier parent.
   - **Chrome / Edge** : écriture directe dans le dossier ouvert via la *File System Access API*, avec détection de conflit si le fichier a changé sur disque (`Écraser / Recharger / Annuler`).
   - **Autres navigateurs (Firefox / Safari)** : repli automatique vers le téléchargement du fichier `.mmd`.
   - **Historique & Validation** : `Ctrl+Z` (Annuler), `Ctrl+Y` / `Ctrl+Shift+Z` (Rétablir), `Ctrl+S` (Enregistrer), `Suppr` (Supprimer la sélection), indicateur *Non enregistré*, confirmation en cas de références externes orphelines, et blocage de la sauvegarde uniquement sur erreurs de syntaxe ou de structure.
@@ -125,6 +126,51 @@ npm run preview
    - Fichier unique HTML minifié, sans dépendances locales (tous les styles et scripts applicatifs sont inlinés).
    - Consultable directement par double-clic (`file:///`) sans serveur web.
    - Attaché directement en tant qu'asset téléchargeable sur les releases GitHub.
+
+---
+
+## Application Desktop Portable (Windows & macOS)
+
+L'application est également livrée sous forme d'**exécutables natifs portables (zéro installateur)** basés sur **Tauri v2**, fonctionnant **100 % hors-ligne** (polices d'icônes Material Symbols et moteur Mermaid embarqués localement).
+
+### Téléchargement & Formats disponibles (GitHub Releases)
+
+- **Windows (`x64`)** : `Information-Architecture-Studio-vX.Y.Z-windows-x64.exe` — exécutable unique portable (utilise le runtime WebView2 intégré à Windows 10/11).
+- **macOS Apple Silicon (`arm64`)** : `Information-Architecture-Studio-vX.Y.Z-macos-arm64.dmg` et `.app.zip`.
+- **macOS Intel (`x64`)** : `Information-Architecture-Studio-vX.Y.Z-macos-x64.dmg` et `.app.zip`.
+
+### Fonctionnalités Desktop & Mises à jour intégrées
+
+- **Système de fichiers natif & CLI** : ouverture de dossier native (`Cmd/Ctrl+O`), actualisation directe (`Cmd/Ctrl+R`), glisser-déposer natif, dialogue natif « Enregistrer sous… » pour les exports SVG / PNG / PNG HD, réouverture automatique du dernier dossier consulté et lancement en ligne de commande :
+  ```bash
+  ./Information-Architecture-Studio.exe ./chemin/vers/mon-projet
+  ```
+- **Auto-mise à jour intégrée** : l'application surveille automatiquement les nouvelles versions publiées sur GitHub Releases (au démarrage puis toutes les 4 h, ou manuellement via le menu **Vérifier les mises à jour…** ou un clic sur le badge de version). Lorsqu'une mise à jour est disponible, un bouton pill apparaît en haut à droite pour afficher les notes de version, vérifier l'empreinte SHA-256, installer la mise à jour en place et redémarrer automatiquement.
+
+### Premier lancement (binaires non signés en v1)
+
+- **macOS (Gatekeeper)** : après avoir glissé `Information Architecture Studio.app` dans `/Applications` (requis pour l'auto-mise à jour), si macOS signale un développeur non identifié :
+  - soit via **Réglages Système → Confidentialité et sécurité → Ouvrir quand même**,
+  - soit via le terminal :
+    ```bash
+    xattr -cr "/Applications/Information Architecture Studio.app"
+    ```
+- **Windows (SmartScreen)** : cliquer sur **Informations complémentaires → Exécuter quand même**.
+
+### Développement & Compilation Desktop en local
+
+Prérequis : [Rust toolchain](https://rustup.rs/) + prérequis système Tauri v2 (Windows : Visual Studio C++ Build Tools + WebView2 ; macOS : Xcode Command Line Tools).
+
+```bash
+# Lancer l'application desktop en mode développement (Vite HMR + Tauri)
+npm run desktop:dev
+
+# Compiler l'exécutable portable Windows (--no-bundle)
+npm run desktop:build
+
+# Compiler les bundles macOS (.app + .dmg)
+npm run desktop:build:macos
+```
 
 ---
 

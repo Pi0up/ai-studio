@@ -30,6 +30,9 @@ describe('Build Distribution Pipeline (Modular & Standalone)', () => {
         expect(html).toContain('id="sidebar-app-version"');
         expect(html).toMatch(/href="(?:\.\/)?css\/[^"]+\.css"/);
         expect(html).toMatch(/src="(?:\.\/)?js\/[^"]+\.js"/);
+        // Mode 100 % hors-ligne : aucune dépendance CDN externe dans le build modulaire / desktop
+        expect(html).not.toContain('fonts.googleapis.com');
+        expect(html).not.toContain('cdn.jsdelivr.net');
       }
     });
 

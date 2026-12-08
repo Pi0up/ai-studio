@@ -41,6 +41,9 @@ jobs:
     needs: test-and-build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.sr.outputs.released }}
+      release_tag: ${{ steps.sr.outputs.release_tag }}
     permissions:
       contents: write
       issues: write
@@ -61,9 +64,29 @@ jobs:
         run: npm ci
 
       - name: Run semantic-release
-        run: npx semantic-release
+        id: sr
+        run: |
+          npx semantic-release
+          if [ -f .release-version ]; then
+            VER=$(cat .release-version)
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "release_tag=v${VER}" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-desktop:
+    name: Build & Publish Desktop
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      release_tag: ${{ needs.release.outputs.release_tag }}
+    permissions:
+      contents: write
 
   deploy-pages:
     name: Build & Deploy Pages

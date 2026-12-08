@@ -2,6 +2,8 @@
  * Information Architecture Studio — Orchestrateur Principal (Spec v1.3)
  */
 
+import './offline-assets.js';
+import { loadMermaid } from './offline-assets.js';
 import { parseMermaidFile } from './parser.js';
 import { computeHierarchyUrls } from './url-resolver.js';
 import { layoutSitemap } from './layout-sitemap.js';
@@ -10,9 +12,19 @@ import { renderSvgCanvas } from './svg-renderer.js';
 import { PanZoomEngine } from './pan-zoom.js';
 import { NodeInspector } from './inspector.js';
 import { HoverCardManager } from './hover-card.js';
-import { setupExportMenu } from './export-menu.js';
+import { setupExportMenu, triggerExport } from './export-menu.js';
 import { WindowSplitter } from './window-splitter.js';
 import { parseMetadata, CURRENT_TEMPLATE_VERSION } from './metadata-parser.js';
+import {
+  isDesktop,
+  pickProjectFolder,
+  readProjectFolder,
+  readDroppedPaths,
+  getStartupPath,
+  setWindowTitle,
+  subscribeDesktopEvents,
+} from './platform.js';
+import { DesktopUpdater } from './updater.js';
 import { EditStore } from './edit-store.js';
 import { saveDiagramFile } from './fs-writer.js';
 import { validateDiagram } from './validate.js';
@@ -23,10 +35,13 @@ export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSIO
 class IaStudioApp {
   constructor() {
     this.activeDirHandle = null;
+    this.activeDesktopDirPath = null;
     this.cachedFileList = null;
     this.currentLayout = null;
     this.currentRenderAst = null;
     this.currentUrlMap = {};
+    this.desktopUnsubscribe = null;
+    this.updater = null;
     this.editStore = new EditStore();
 
     this.state = {
@@ -99,6 +114,20 @@ class IaStudioApp {
       varRejoinPill: document.getElementById('var-rejoin-pill'),
       btnJumpNominal: document.getElementById('btn-jump-nominal'),
       btnJumpUc: document.getElementById('btn-jump-uc'),
+      updateWidget: document.getElementById('update-widget'),
+      updateBtn: document.getElementById('btn-update-app'),
+      updateBtnLabel: document.getElementById('update-btn-label'),
+      updatePopover: document.getElementById('update-popover'),
+      updateCloseBtn: document.getElementById('btn-close-update'),
+      updateVersionRange: document.getElementById('update-version-range'),
+      updateSizeLabel: document.getElementById('update-size-label'),
+      updateNotes: document.getElementById('update-notes'),
+      updateProgress: document.getElementById('update-progress'),
+      updateProgressFill: document.getElementById('update-progress-fill'),
+      updateProgressText: document.getElementById('update-progress-text'),
+      updateError: document.getElementById('update-error'),
+      updateInstallBtn: document.getElementById('btn-install-update'),
+      updateOpenUrlBtn: document.getElementById('btn-open-release-url'),
       dirtyIndicator: document.getElementById('dirty-indicator'),
       btnEditMode: document.getElementById('btn-edit-mode'),
       editToolbarGroup: document.getElementById('edit-toolbar-group'),
@@ -207,8 +236,16 @@ class IaStudioApp {
     });
 
     this.initEventListeners();
-    setupExportMenu(this.dom, () => this.state.activeDiagram || this.state.activeUseCase);
+    setupExportMenu(
+      this.dom,
+      () => this.state.activeDiagram || this.state.activeUseCase,
+      (msg, type) => this.showToast(msg, type)
+    );
     this.editStore.subscribe((evt) => this.handleEditStoreEvent(evt));
+
+    if (isDesktop()) {
+      this.initDesktopIntegration();
+    }
 
     // Chargement initial des données
     this.initData();
@@ -249,7 +286,10 @@ class IaStudioApp {
 
     // Bouton Actualiser / Refresh
     document.getElementById('btn-refresh')?.addEventListener('click', async () => {
-      if (this.activeDirHandle) {
+      if (this.activeDesktopDirPath) {
+        const ok = await this.loadFromDesktopPath(this.activeDesktopDirPath);
+        if (ok) this.showToast('Dossier actualisé');
+      } else if (this.activeDirHandle) {
         await this.loadFromDirectoryHandle(this.activeDirHandle);
       } else if (this.cachedFileList) {
         await this.loadFromFileList(this.cachedFileList);
@@ -285,48 +325,50 @@ class IaStudioApp {
       }
     });
 
-    // Support du Glisser-Déposer (Drag & Drop)
-    window.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      document.body.classList.add('drag-active');
-    });
+    // Support du Glisser-Déposer (Drag & Drop Web ; en desktop Tauri onDragDropEvent prend le relais)
+    if (!isDesktop()) {
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        document.body.classList.add('drag-active');
+      });
 
-    window.addEventListener('dragleave', (e) => {
-      if (e.relatedTarget === null || e.clientX === 0 || e.clientY === 0) {
+      window.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null || e.clientX === 0 || e.clientY === 0) {
+          document.body.classList.remove('drag-active');
+        }
+      });
+
+      window.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         document.body.classList.remove('drag-active');
-      }
-    });
 
-    window.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      document.body.classList.remove('drag-active');
-
-      if (e.dataTransfer && e.dataTransfer.items) {
-        const items = Array.from(e.dataTransfer.items);
-        const item = items[0];
-        if (item && item.getAsFileSystemHandle) {
-          try {
-            const handle = await item.getAsFileSystemHandle();
-            if (handle && handle.kind === 'directory') {
-              this.activeDirHandle = handle;
-              this.cachedFileList = null;
-              await this.loadFromDirectoryHandle(handle);
-              return;
+        if (e.dataTransfer && e.dataTransfer.items) {
+          const items = Array.from(e.dataTransfer.items);
+          const item = items[0];
+          if (item && item.getAsFileSystemHandle) {
+            try {
+              const handle = await item.getAsFileSystemHandle();
+              if (handle && handle.kind === 'directory') {
+                this.activeDirHandle = handle;
+                this.cachedFileList = null;
+                await this.loadFromDirectoryHandle(handle);
+                return;
+              }
+            } catch (err) {
+              console.warn('Erreur drop directory handle:', err);
             }
-          } catch (err) {
-            console.warn('Erreur drop directory handle:', err);
           }
         }
-      }
-      if (e.dataTransfer && e.dataTransfer.files) {
-        const files = Array.from(e.dataTransfer.files);
-        if (files.length > 0) {
-          await this.handleDroppedFiles(files);
+        if (e.dataTransfer && e.dataTransfer.files) {
+          const files = Array.from(e.dataTransfer.files);
+          if (files.length > 0) {
+            await this.handleDroppedFiles(files);
+          }
         }
-      }
-    });
+      });
+    }
 
     // Filtres Catégories
     document.querySelectorAll('.filter-pills .pill').forEach((btn) => {
@@ -531,7 +573,224 @@ class IaStudioApp {
     });
   }
 
+  initDesktopIntegration() {
+    this.updater = new DesktopUpdater({
+      dom: this.dom,
+      getCurrentProjectPath: () => this.activeDesktopDirPath,
+      showToast: (msg, type) => this.showToast(msg, type),
+    });
+    this.updater.start();
+
+    if (this.dom.sidebarAppVersion) {
+      this.dom.sidebarAppVersion.classList.add('clickable');
+      this.dom.sidebarAppVersion.title = `v${APP_VERSION} — Cliquer pour vérifier les mises à jour`;
+      this.dom.sidebarAppVersion.addEventListener('click', () => {
+        this.updater?.checkNow({ interactive: true });
+      });
+    }
+
+    subscribeDesktopEvents({
+      onMenuAction: (action) => this.handleDesktopMenuAction(action),
+      onFileDrop: async (paths) => {
+        try {
+          const payload = await readDroppedPaths(paths);
+          if (payload) {
+            this.applyDesktopPayload(payload, { replace: Boolean(payload.dirPath) });
+          }
+        } catch (err) {
+          this.showToast(`Erreur lecture fichiers déposés : ${err?.message || err}`, 'error');
+        }
+      },
+      onOpenPath: async (dirPath) => {
+        await this.loadFromDesktopPath(dirPath);
+      },
+      onUpdateProgress: (progress) => {
+        this.updater?.handleProgress(progress);
+      },
+    }).then((unsub) => {
+      this.desktopUnsubscribe = unsub;
+    });
+  }
+
+  async handleDesktopMenuAction(action) {
+    const activeItem = this.state.activeDiagram || this.state.activeUseCase;
+    switch (action) {
+      case 'open-folder':
+        await this.triggerFolderPicker();
+        break;
+      case 'new-diagram':
+        this.openNewDiagramModal();
+        break;
+      case 'save-diagram': {
+        const fn = this.state.activeDiagram?.filename;
+        if (fn && this.editStore.isDirty(fn)) {
+          await this.saveDiagram(fn);
+        }
+        break;
+      }
+      case 'refresh':
+        document.getElementById('btn-refresh')?.click();
+        break;
+      case 'export-svg':
+        await triggerExport('svg', this.dom, activeItem, (msg, type) => this.showToast(msg, type));
+        break;
+      case 'export-png':
+        await triggerExport('png', this.dom, activeItem, (msg, type) => this.showToast(msg, type));
+        break;
+      case 'export-hd':
+        await triggerExport('hd', this.dom, activeItem, (msg, type) => this.showToast(msg, type));
+        break;
+      case 'print':
+        await triggerExport('print', this.dom, activeItem);
+        break;
+      case 'zoom-in':
+        this.panZoom.zoomIn();
+        break;
+      case 'zoom-out':
+        this.panZoom.zoomOut();
+        break;
+      case 'zoom-fit':
+        document.getElementById('btn-zoom-fit')?.click();
+        break;
+      case 'zoom-reset':
+        this.panZoom.reset();
+        break;
+      case 'toggle-theme':
+        document.getElementById('btn-theme')?.click();
+        break;
+      case 'toggle-sidebar':
+        this.dom.sidebar?.classList.toggle('collapsed');
+        break;
+      case 'check-updates':
+        await this.updater?.checkNow({ interactive: true });
+        break;
+      default:
+        break;
+    }
+  }
+
+  applyDesktopPayload(payload, { replace = true, silent = false } = {}) {
+    if (!payload) return false;
+
+    if (replace) {
+      this.editStore.clear();
+      this.state.diagrams = [];
+      this.state.screenSheets = {};
+      this.state.metadata = {};
+      this.state.useCasesMeta = {};
+      this.state.metadataHeader = null;
+      this.activeDirHandle = null;
+      this.cachedFileList = null;
+    }
+
+    let metadataUpdated = false;
+
+    for (const metaFile of payload.metadataFiles || []) {
+      try {
+        const parsed = parseMetadata(metaFile.content);
+        if (replace) {
+          this.applyParsedMetadata(parsed);
+        } else {
+          this.state.metadata = { ...this.state.metadata, ...parsed.entities };
+          this.state.useCasesMeta = { ...this.state.useCasesMeta, ...parsed.useCases };
+          this.state.metadataHeader = parsed.header;
+          this.state.templateVersion = parsed.templateVersion;
+          if (parsed.diagnostics?.length > 0) {
+            this.state.diagnostics.push(...parsed.diagnostics);
+          }
+        }
+        if (parsed.raw?.diagrams && typeof parsed.raw.diagrams === 'object' && !Array.isArray(parsed.raw.diagrams)) {
+          for (const [diagName, diagContent] of Object.entries(parsed.raw.diagrams)) {
+            if (typeof diagContent === 'string') {
+              const fname = diagName.endsWith('.mmd') ? diagName : `${diagName}.mmd`;
+              this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== fname);
+              const ast = parseMermaidFile(diagContent, fname);
+              this.state.diagrams.push(ast);
+              this.editStore.registerDiagram(ast, { lastModified: null });
+            }
+          }
+        }
+        metadataUpdated = true;
+      } catch (err) {
+        if (!silent) {
+          this.showToast(`Erreur lecture ${metaFile.filename} : ${err?.message || err}`, 'error');
+        }
+      }
+    }
+
+    for (const diagFile of payload.diagrams || []) {
+      try {
+        this.state.diagrams = this.state.diagrams.filter((d) => d.filename !== diagFile.filename);
+        const ast = parseMermaidFile(diagFile.content, diagFile.filename);
+        this.state.diagrams.push(ast);
+        this.editStore.registerDiagram(ast, { lastModified: diagFile.lastModified ?? null });
+      } catch (err) {
+        console.warn('Erreur parsing .mmd:', err);
+      }
+    }
+
+    for (const sheetFile of payload.screenSheets || []) {
+      if (sheetFile.code) {
+        this.state.screenSheets[sheetFile.code] = sheetFile.content;
+      }
+    }
+
+    if (payload.dirPath) {
+      this.activeDesktopDirPath = payload.dirPath;
+      try {
+        localStorage.setItem('ia_last_dir_path', payload.dirPath);
+      } catch (_) {}
+      const label = payload.dirName || payload.dirPath.split(/[\\/]/).filter(Boolean).pop();
+      if (label) {
+        setWindowTitle(`Information Architecture Studio — ${label}`);
+      }
+    }
+
+    if (this.state.diagrams.length > 0) {
+      this.onDataReady();
+      this.updateEditToolbar();
+      return true;
+    }
+
+    if (metadataUpdated || this.state.metadataHeader || Object.keys(this.state.metadata).length > 0) {
+      this.updateEmptyStateWithMetadata();
+      this.updateEditToolbar();
+      return true;
+    }
+
+    if (!silent) {
+      this.showEmptyState();
+    }
+    this.updateEditToolbar();
+    return false;
+  }
+
+  async loadFromDesktopPath(dirPath, { silent = false } = {}) {
+    if (!dirPath) return false;
+    try {
+      const payload = await readProjectFolder(dirPath);
+      return this.applyDesktopPayload(payload, { replace: true, silent });
+    } catch (err) {
+      if (!silent) {
+        this.showToast(`Impossible d'ouvrir le dossier : ${err?.message || err}`, 'error');
+      }
+      return false;
+    }
+  }
+
   async triggerFolderPicker() {
+    if (isDesktop()) {
+      try {
+        const picked = await pickProjectFolder();
+        if (picked?.path) {
+          return await this.loadFromDesktopPath(picked.path);
+        }
+      } catch (err) {
+        this.showToast(`Erreur sélection de dossier : ${err?.message || err}`, 'error');
+      }
+      return false;
+    }
+
     if (window.showDirectoryPicker) {
       try {
         let dirHandle;
@@ -576,6 +835,28 @@ class IaStudioApp {
     this.state.metadata = {};
     this.state.useCasesMeta = {};
     this.state.metadataHeader = null;
+
+    if (isDesktop()) {
+      try {
+        const startupPath = await getStartupPath();
+        if (startupPath) {
+          const loaded = await this.loadFromDesktopPath(startupPath);
+          if (loaded) return;
+        }
+      } catch (_) {}
+
+      try {
+        const lastPath = localStorage.getItem('ia_last_dir_path');
+        if (lastPath) {
+          const loaded = await this.loadFromDesktopPath(lastPath, { silent: true });
+          if (loaded) return;
+          localStorage.removeItem('ia_last_dir_path');
+        }
+      } catch (_) {}
+
+      this.showEmptyState();
+      return;
+    }
 
     let metadataLoaded = false;
     let rawJson = null;
@@ -1124,6 +1405,31 @@ class IaStudioApp {
     });
   }
 
+  async renderMermaidRaw(rawText) {
+    this.dom.renderTarget.innerHTML = '';
+    const container = document.createElement('div');
+    container.className = 'mermaid';
+    container.textContent = rawText || '';
+    this.dom.renderTarget.appendChild(container);
+
+    try {
+      const theme = document.body.dataset.theme === 'dark' ? 'dark' : 'default';
+      const mermaid = await loadMermaid(theme);
+      if (!mermaid) {
+        container.textContent = 'Moteur Mermaid indisponible hors-ligne.';
+        return;
+      }
+      if (typeof mermaid.run === 'function') {
+        await mermaid.run({ nodes: [container] });
+      } else if (typeof mermaid.init === 'function') {
+        mermaid.init(undefined, [container]);
+      }
+    } catch (err) {
+      console.warn('Erreur rendu Mermaid brut:', err);
+      this.showToast(`Erreur rendu Mermaid : ${err?.message || err}`, 'error');
+    }
+  }
+
   render(options = {}) {
     const isUcView = Boolean(this.state.activeUseCase);
     const diag = this.state.activeDiagram;
@@ -1145,10 +1451,7 @@ class IaStudioApp {
       const rawText = isUcView
         ? uc.journeys.map((j) => j.rawMermaid).join('\n\n')
         : diag.rawMermaid;
-      this.dom.renderTarget.innerHTML = `<div class="mermaid">${rawText}</div>`;
-      if (window.mermaid) {
-        window.mermaid.init(undefined, this.dom.renderTarget.querySelectorAll('.mermaid'));
-      }
+      this.renderMermaidRaw(rawText);
       return;
     }
 
@@ -1819,12 +2122,17 @@ class IaStudioApp {
     try {
       const res = await saveDiagramFile({
         dirHandle: this.activeDirHandle,
+        desktopDirPath: this.activeDesktopDirPath,
         filename,
         text: entry.currentText,
         originalText: entry.originalText,
         lastModified: entry.lastModified,
         forceOverwrite,
       });
+
+      if (!res.ok && res.reason === 'cancelled') {
+        return false;
+      }
 
       if (!res.ok && res.reason === 'conflict') {
         const choice = await this.showConfirmModal({

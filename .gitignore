@@ -1,5 +1,10 @@
 node_modules/
 dist/
 dist-standalone/
+src-tauri/target/
+src-tauri/gen/
 *.zip
+*.exe
+*.dmg
+.release-version
 .DS_Store

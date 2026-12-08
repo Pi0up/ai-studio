@@ -4,6 +4,12 @@
  * - Mode repli : Téléchargement navigateur du fichier .mmd modifié
  */
 
+import { isDesktop, saveProjectDiagram, saveExportFile } from './platform.js';
+
+function utf8ToBase64(str) {
+  return btoa(unescape(encodeURIComponent(str)));
+}
+
 export async function ensureWritePermission(dirHandle) {
   if (!dirHandle) return false;
   try {
@@ -78,6 +84,7 @@ export function downloadDiagramFile(filename, text) {
 
 export async function saveDiagramFile({
   dirHandle = null,
+  desktopDirPath = null,
   filename,
   text,
   originalText = '',
@@ -85,6 +92,30 @@ export async function saveDiagramFile({
   forceOverwrite = false,
   downloadFn = downloadDiagramFile,
 } = {}) {
+  if (isDesktop()) {
+    if (desktopDirPath) {
+      return saveProjectDiagram({
+        dirPath: desktopDirPath,
+        filename,
+        text,
+        originalText,
+        lastModified,
+        forceOverwrite,
+      });
+    }
+
+    const saved = await saveExportFile({
+      defaultName: filename,
+      filterName: 'Diagramme Mermaid (.mmd)',
+      extensions: ['mmd'],
+      dataBase64: utf8ToBase64(text),
+    });
+    if (saved?.saved) {
+      return { ok: true, mode: 'fs', lastModified: Date.now() };
+    }
+    return { ok: false, reason: 'cancelled' };
+  }
+
   if (dirHandle) {
     const granted = await ensureWritePermission(dirHandle);
     if (granted) {

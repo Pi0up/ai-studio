@@ -19,9 +19,9 @@
   user-select: none;
 }
 
-.icon-sm { font-size: 14px; }
-.icon-md { font-size: 18px; }
-.icon-lg { font-size: 24px; }
+.material-symbols-outlined.icon-sm, .icon-sm { font-size: 14px; }
+.material-symbols-outlined.icon-md, .icon-md { font-size: 18px; }
+.material-symbols-outlined.icon-lg, .icon-lg { font-size: 24px; }
 
 /* 2. Boutons d'Action & Outils */
 .btn-tool {
@@ -894,7 +894,211 @@ body.drag-active::after {
   text-transform: uppercase;
 }
 
-/* 16. Mode Édition, Formulaires & Poignées Canevas */
+.meta-badge.clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.meta-badge.clickable:hover {
+  background: var(--primary-subtle);
+}
+
+/* 16. Bouton & Popover de Mise à Jour Desktop (haut droite) */
+.update-widget {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.update-widget[hidden] {
+  display: none !important;
+}
+
+.btn-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  background: var(--primary-subtle);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.btn-update-pill:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.btn-update-pill:hover .update-dot {
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
+}
+
+.update-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  flex-shrink: 0;
+}
+
+.update-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-sidebar);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  padding: 14px;
+  z-index: 200;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-popover.open {
+  display: flex;
+}
+
+.update-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.update-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.update-popover-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.update-version-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--primary-subtle);
+  color: var(--primary);
+}
+
+.update-notes {
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-color);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.update-notes p {
+  margin: 0 0 6px;
+}
+
+.update-notes p:last-child {
+  margin-bottom: 0;
+}
+
+.update-notes-heading {
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 6px 0 4px;
+}
+
+.update-notes-heading:first-child {
+  margin-top: 0;
+}
+
+.update-notes-list {
+  margin: 0 0 6px;
+  padding-left: 16px;
+}
+
+.update-notes-list li {
+  margin-bottom: 3px;
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.update-progress[hidden] {
+  display: none;
+}
+
+.update-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.15s ease;
+}
+
+.update-progress-text {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.update-error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #ef4444;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.update-error[hidden] {
+  display: none;
+}
+
+.update-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-popover-actions .btn-tool.primary {
+  flex: 1;
+  justify-content: center;
+}
+
+/* 17. Mode Édition, Formulaires & Poignées Canevas */
 .btn-tool.edit-active {
   background: var(--primary);
   border-color: var(--primary);
@@ -1086,5 +1290,4 @@ body.drag-active::after {
   stroke: var(--primary) !important;
   stroke-width: 3px !important;
 }
-
 
