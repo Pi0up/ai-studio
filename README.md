@@ -192,4 +192,4 @@ Dans les paramètres du dépôt GitHub (**Settings** > **Pages** > **Build and d
 
 ## Licence
 
-Ce projet est sous licence [MIT](LICENSE).
+Ce projet est sous licence [GPL-3.0](LICENSE).

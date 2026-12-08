@@ -11,6 +11,7 @@ function htmlVersionPlugin() {
     transformIndexHtml(html) {
       return html
         .replace(/__APP_VERSION__/g, pkg.version)
+        .replace(/__APP_LICENSE__/g, pkg.license)
         .replace(
           /Information Architecture Studio — Visualiseur Unifié v[0-9.]+/g,
           `Information Architecture Studio — Visualiseur Unifié v${pkg.version}`
@@ -73,6 +74,7 @@ export default defineConfig({
   publicDir,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_LICENSE__: JSON.stringify(pkg.license),
     __OFFLINE_BUNDLE__: JSON.stringify(true),
   },
   plugins: [
