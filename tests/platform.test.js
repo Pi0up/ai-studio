@@ -8,6 +8,7 @@ import {
   readProjectFolder,
   saveExportFile,
   getStartupPath,
+  saveProjectDiagram,
   setDesktopBridgeForTesting,
   resetDesktopBridgeForTesting,
 } from '../src/scripts/platform.js';
@@ -93,6 +94,7 @@ describe('Platform Bridge (Web vs Desktop Tauri)', () => {
         if (cmd === 'read_project_dir') return { dirPath: args.path, diagrams: [], metadataFiles: [], screenSheets: [] };
         if (cmd === 'get_startup_path') return 'C:/startup';
         if (cmd === 'save_export_file') return { saved: true, path: 'C:/out.svg' };
+        if (cmd === 'save_project_diagram') return { ok: true, mode: 'fs', lastModified: 1234 };
         return null;
       },
     });
@@ -109,11 +111,22 @@ describe('Platform Bridge (Web vs Desktop Tauri)', () => {
         dataBase64: 'PHN2Zz48L3N2Zz4=',
       })
     ).toEqual({ saved: true, path: 'C:/out.svg' });
+    expect(
+      await saveProjectDiagram({
+        dirPath: 'C:/proj',
+        filename: 'sitemap.mmd',
+        text: 'flowchart TD',
+        originalText: 'OLD',
+        lastModified: 1000,
+        forceOverwrite: false,
+      })
+    ).toEqual({ ok: true, mode: 'fs', lastModified: 1234 });
     expect(calls.map((c) => c.cmd)).toEqual([
       'pick_project_dir',
       'read_project_dir',
       'get_startup_path',
       'save_export_file',
+      'save_project_diagram',
     ]);
   });
 });

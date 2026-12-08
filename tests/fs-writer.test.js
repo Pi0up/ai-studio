@@ -1,9 +1,13 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   ensureWritePermission,
   checkDiskConflict,
   saveDiagramFile,
 } from '../src/scripts/fs-writer.js';
+import {
+  setDesktopBridgeForTesting,
+  resetDesktopBridgeForTesting,
+} from '../src/scripts/platform.js';
 
 function createMockDirHandle({
   files = {},
@@ -145,5 +149,73 @@ describe('FS Writer — Persistance disque et gestion des conflits', () => {
     });
     expect(res2.mode).toBe('download');
     expect(downloadSpy).toHaveBeenCalledWith('sm2.mmd', 'DATA2');
+  });
+
+  describe('Mode Desktop (Tauri)', () => {
+    afterEach(() => {
+      resetDesktopBridgeForTesting();
+    });
+
+    it('enregistre directement dans le dossier desktop via save_project_diagram et propage les conflits', async () => {
+      const invoke = vi.fn(async (cmd, args) => {
+        if (cmd === 'save_project_diagram' && !args.forceOverwrite && args.originalText === 'OLD') {
+          return {
+            ok: false,
+            reason: 'conflict',
+            diskText: 'DISK_MOD',
+            diskLastModified: 2222,
+          };
+        }
+        if (cmd === 'save_project_diagram') {
+          return { ok: true, mode: 'fs', lastModified: 3333 };
+        }
+        return null;
+      });
+      setDesktopBridgeForTesting({ enabled: true, invoke });
+
+      const conflict = await saveDiagramFile({
+        desktopDirPath: 'C:/proj',
+        filename: 'sm.mmd',
+        text: 'NEW',
+        originalText: 'OLD',
+        lastModified: 1111,
+      });
+      expect(conflict.ok).toBe(false);
+      expect(conflict.reason).toBe('conflict');
+      expect(conflict.diskText).toBe('DISK_MOD');
+
+      const forced = await saveDiagramFile({
+        desktopDirPath: 'C:/proj',
+        filename: 'sm.mmd',
+        text: 'NEW',
+        originalText: 'OLD',
+        lastModified: 1111,
+        forceOverwrite: true,
+      });
+      expect(forced).toEqual({ ok: true, mode: 'fs', lastModified: 3333 });
+    });
+
+    it('bascule sur save_export_file en desktop quand aucun dossier n est ouvert', async () => {
+      const invoke = vi.fn(async (cmd) => {
+        if (cmd === 'save_export_file') return { saved: true, path: 'C:/export/new.mmd' };
+        return null;
+      });
+      setDesktopBridgeForTesting({ enabled: true, invoke });
+
+      const res = await saveDiagramFile({
+        desktopDirPath: null,
+        filename: 'new.mmd',
+        text: 'flowchart TD\n  A[Home]',
+      });
+      expect(res.ok).toBe(true);
+      expect(res.mode).toBe('fs');
+      expect(invoke).toHaveBeenCalledWith(
+        'save_export_file',
+        expect.objectContaining({
+          defaultName: 'new.mmd',
+          extensions: ['mmd'],
+        })
+      );
+    });
   });
 });
