@@ -13,6 +13,12 @@ import {
   resetDesktopBridgeForTesting,
 } from '../src/scripts/platform.js';
 import { DesktopUpdater, formatBytes, formatReleaseNotesHtml } from '../src/scripts/updater.js';
+import {
+  initSidebarFooter,
+  GITHUB_REPO_URL,
+  GITHUB_LICENSE_URL,
+  getReleaseUrl,
+} from '../src/scripts/app.js';
 import { syncDesktopVersion } from '../scripts/sync-desktop-version.mjs';
 import { buildUpdateManifest } from '../scripts/generate-update-manifest.mjs';
 
@@ -297,5 +303,112 @@ describe('Scripts Desktop (sync-desktop-version & generate-update-manifest)', ()
     );
     expect(manifest.platforms['windows-x86_64'].sha256).toBe('abcdef0123456789'.repeat(4));
     expect(manifest.platforms['darwin-aarch64'].size).toBe(11000000);
+  });
+});
+
+function createFooterMockDom() {
+  const makeEl = () => {
+    const classes = new Set();
+    const attrs = {};
+    const listeners = {};
+    return {
+      href: '',
+      textContent: '',
+      title: '',
+      classList: {
+        add: (c) => classes.add(c),
+        remove: (c) => classes.delete(c),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = v;
+      },
+      getAttribute: (k) => attrs[k],
+      addEventListener: (evt, fn) => {
+        listeners[evt] = listeners[evt] || [];
+        listeners[evt].push(fn);
+      },
+      triggerClick: () => {
+        const event = {
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+        };
+        (listeners.click || []).forEach((fn) => fn(event));
+        return event;
+      },
+    };
+  };
+
+  return {
+    body: makeEl(),
+    dom: {
+      sidebarGithubLink: makeEl(),
+      sidebarLicenseLink: makeEl(),
+      sidebarAppVersion: makeEl(),
+    },
+  };
+}
+
+describe('Sidebar Footer (Web vs Desktop Tauri)', () => {
+  it('configure les liens web standards sans masquer le header en mode Web', () => {
+    const { body, dom } = createFooterMockDom();
+    const onOpenExternalUrl = vi.fn();
+    const onCheckUpdates = vi.fn();
+
+    initSidebarFooter({
+      dom,
+      body,
+      isDesktopMode: false,
+      version: '1.5.0',
+      license: 'GPL-3.0',
+      onOpenExternalUrl,
+      onCheckUpdates,
+    });
+
+    expect(body.classList.contains('is-desktop')).toBe(false);
+    expect(dom.sidebarGithubLink.href).toBe(GITHUB_REPO_URL);
+    expect(dom.sidebarLicenseLink.href).toBe(GITHUB_LICENSE_URL);
+    expect(dom.sidebarLicenseLink.textContent).toBe('GPL-3.0');
+    expect(dom.sidebarAppVersion.textContent).toBe('v1.5.0');
+    expect(dom.sidebarAppVersion.href).toBe(getReleaseUrl('1.5.0'));
+
+    expect(dom.sidebarGithubLink.triggerClick().defaultPrevented).toBe(false);
+    expect(dom.sidebarLicenseLink.triggerClick().defaultPrevented).toBe(false);
+    expect(dom.sidebarAppVersion.triggerClick().defaultPrevented).toBe(false);
+    expect(onOpenExternalUrl).not.toHaveBeenCalled();
+    expect(onCheckUpdates).not.toHaveBeenCalled();
+  });
+
+  it('ajoute is-desktop et intercepte GitHub, Licence et Version en mode Desktop Tauri', () => {
+    const { body, dom } = createFooterMockDom();
+    const onOpenExternalUrl = vi.fn();
+    const onCheckUpdates = vi.fn();
+
+    initSidebarFooter({
+      dom,
+      body,
+      isDesktopMode: true,
+      version: '1.5.0',
+      license: 'GPL-3.0',
+      onOpenExternalUrl,
+      onCheckUpdates,
+    });
+
+    expect(body.classList.contains('is-desktop')).toBe(true);
+    expect(dom.sidebarAppVersion.getAttribute('role')).toBe('button');
+
+    const ghEvt = dom.sidebarGithubLink.triggerClick();
+    expect(ghEvt.defaultPrevented).toBe(true);
+    expect(onOpenExternalUrl).toHaveBeenCalledWith(GITHUB_REPO_URL);
+
+    const licEvt = dom.sidebarLicenseLink.triggerClick();
+    expect(licEvt.defaultPrevented).toBe(true);
+    expect(onOpenExternalUrl).toHaveBeenCalledWith(GITHUB_LICENSE_URL);
+
+    const verEvt = dom.sidebarAppVersion.triggerClick();
+    expect(verEvt.defaultPrevented).toBe(true);
+    expect(onCheckUpdates).toHaveBeenCalledTimes(1);
   });
 });
