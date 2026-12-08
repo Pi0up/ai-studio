@@ -3,8 +3,9 @@ mod updater;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use serde::Serialize;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, State};
 #[cfg(target_os = "macos")]
@@ -26,6 +27,7 @@ pub struct PickedFolder {
 pub struct TextFileEntry {
     pub filename: String,
     pub content: String,
+    pub last_modified: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +52,50 @@ pub struct ProjectPayload {
 pub struct SaveExportResult {
     pub saved: bool,
     pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDiagramResult {
+    pub ok: bool,
+    pub mode: Option<String>,
+    pub reason: Option<String>,
+    pub last_modified: Option<u64>,
+    pub disk_text: Option<String>,
+    pub disk_last_modified: Option<u64>,
+}
+
+fn file_last_modified_ms(path: &Path) -> Option<u64> {
+    fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
+}
+
+fn current_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn validate_mmd_filename(filename: &str) -> Result<(), String> {
+    if filename.is_empty() || filename.contains('/') || filename.contains('\\') {
+        return Err(format!("Nom de fichier .mmd invalide : {filename}"));
+    }
+    if !filename.ends_with(".mmd") {
+        return Err(format!(
+            "Seuls les fichiers .mmd peuvent être enregistrés dans le dossier projet : {filename}"
+        ));
+    }
+    let components: Vec<Component<'_>> = Path::new(filename).components().collect();
+    if components.len() != 1 || !matches!(components[0], Component::Normal(_)) {
+        return Err(format!("Nom de fichier .mmd non autorisé : {filename}"));
+    }
+    Ok(())
 }
 
 fn is_metadata_filename(name: &str) -> bool {
@@ -106,6 +152,7 @@ pub fn read_project_dir_inner(dir_path: &Path) -> Result<ProjectPayload, String>
                     diagrams.push(TextFileEntry {
                         filename: name,
                         content,
+                        last_modified: file_last_modified_ms(&entry_path),
                     });
                 }
             } else if is_metadata_filename(&name) {
@@ -113,6 +160,7 @@ pub fn read_project_dir_inner(dir_path: &Path) -> Result<ProjectPayload, String>
                     metadata_files.push(TextFileEntry {
                         filename: name,
                         content,
+                        last_modified: file_last_modified_ms(&entry_path),
                     });
                 }
             }
@@ -178,6 +226,7 @@ pub fn read_dropped_paths_inner(paths: &[String]) -> Result<ProjectPayload, Stri
                 diagrams.push(TextFileEntry {
                     filename: name,
                     content,
+                    last_modified: file_last_modified_ms(p),
                 });
             }
         } else if name.ends_with(".json") {
@@ -185,6 +234,7 @@ pub fn read_dropped_paths_inner(paths: &[String]) -> Result<ProjectPayload, Stri
                 metadata_files.push(TextFileEntry {
                     filename: name,
                     content,
+                    last_modified: file_last_modified_ms(p),
                 });
             }
         } else if let Some(code) = extract_sheet_code(&name) {
@@ -288,6 +338,74 @@ async fn save_export_file(
     }
 }
 
+pub fn save_project_diagram_inner(
+    dir_path: &Path,
+    filename: &str,
+    text: &str,
+    original_text: &str,
+    expected_last_modified: Option<u64>,
+    force_overwrite: bool,
+) -> Result<SaveDiagramResult, String> {
+    if !dir_path.is_dir() {
+        return Err(format!(
+            "Dossier projet introuvable : {}",
+            dir_path.display()
+        ));
+    }
+    validate_mmd_filename(filename)?;
+
+    let target = dir_path.join(filename);
+    if !force_overwrite && !original_text.is_empty() && target.is_file() {
+        let disk_lm = file_last_modified_ms(&target);
+        if expected_last_modified.is_some() && disk_lm != expected_last_modified {
+            let disk_text = fs::read_to_string(&target)
+                .map_err(|e| format!("Impossible de vérifier le fichier sur disque : {e}"))?;
+            if disk_text != original_text {
+                return Ok(SaveDiagramResult {
+                    ok: false,
+                    mode: None,
+                    reason: Some("conflict".to_string()),
+                    last_modified: None,
+                    disk_text: Some(disk_text),
+                    disk_last_modified: disk_lm,
+                });
+            }
+        }
+    }
+
+    fs::write(&target, text)
+        .map_err(|e| format!("Impossible d'écrire le fichier « {filename} » : {e}"))?;
+    let updated_lm = file_last_modified_ms(&target).unwrap_or_else(current_epoch_ms);
+
+    Ok(SaveDiagramResult {
+        ok: true,
+        mode: Some("fs".to_string()),
+        reason: None,
+        last_modified: Some(updated_lm),
+        disk_text: None,
+        disk_last_modified: None,
+    })
+}
+
+#[tauri::command]
+fn save_project_diagram(
+    dir_path: String,
+    filename: String,
+    text: String,
+    original_text: String,
+    expected_last_modified: Option<u64>,
+    force_overwrite: bool,
+) -> Result<SaveDiagramResult, String> {
+    save_project_diagram_inner(
+        Path::new(&dir_path),
+        &filename,
+        &text,
+        &original_text,
+        expected_last_modified,
+        force_overwrite,
+    )
+}
+
 #[tauri::command]
 fn get_startup_path(state: State<'_, StartupState>) -> Option<String> {
     state.0.lock().ok().and_then(|guard| guard.clone())
@@ -308,6 +426,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     let open_item = MenuItemBuilder::with_id("open-folder", "Ouvrir un dossier…")
         .accelerator("CmdOrCtrl+O")
         .build(app)?;
+    let new_diagram_item = MenuItemBuilder::with_id("new-diagram", "Nouveau diagramme…")
+        .accelerator("CmdOrCtrl+N")
+        .build(app)?;
+    let save_diagram_item = MenuItemBuilder::with_id("save-diagram", "Enregistrer")
+        .accelerator("CmdOrCtrl+S")
+        .build(app)?;
     let refresh_item = MenuItemBuilder::with_id("refresh", "Actualiser")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
@@ -320,6 +444,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 
     let mut file_sub = SubmenuBuilder::new(app, "Fichier")
         .item(&open_item)
+        .item(&new_diagram_item)
+        .item(&save_diagram_item)
         .item(&refresh_item)
         .separator()
         .item(&export_svg)
@@ -437,6 +563,7 @@ pub fn run() {
             read_project_dir,
             read_dropped_paths,
             save_export_file,
+            save_project_diagram,
             get_startup_path,
             open_external_url,
             updater::check_for_update,
@@ -511,6 +638,67 @@ mod tests {
         assert!(file_payload.dir_path.is_none());
         assert_eq!(file_payload.diagrams.len(), 1);
         assert_eq!(file_payload.metadata_files.len(), 1);
+
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn saves_mmd_diagram_and_detects_disk_conflicts() {
+        let temp =
+            std::env::temp_dir().join(format!("ia-studio-save-test-{}", std::process::id()));
+        fs::create_dir_all(&temp).unwrap();
+        let file_path = temp.join("sm.mmd");
+        fs::write(&file_path, "OLD").unwrap();
+        let initial_lm = file_last_modified_ms(&file_path);
+
+        // Écriture nominale sans modification externe
+        let ok_res = save_project_diagram_inner(
+            &temp,
+            "sm.mmd",
+            "NEW",
+            "OLD",
+            initial_lm,
+            false,
+        )
+        .unwrap();
+        assert!(ok_res.ok);
+        assert_eq!(ok_res.mode.as_deref(), Some("fs"));
+        assert_eq!(fs::read_to_string(&file_path).unwrap(), "NEW");
+
+        // Simule une modification externe avec un timestamp différent
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        fs::write(&file_path, "EXTERNAL_EDIT").unwrap();
+
+        let conflict_res = save_project_diagram_inner(
+            &temp,
+            "sm.mmd",
+            "LOCAL_EDIT",
+            "NEW",
+            ok_res.last_modified,
+            false,
+        )
+        .unwrap();
+        assert!(!conflict_res.ok);
+        assert_eq!(conflict_res.reason.as_deref(), Some("conflict"));
+        assert_eq!(conflict_res.disk_text.as_deref(), Some("EXTERNAL_EDIT"));
+
+        // Force overwrite contourne le conflit
+        let forced_res = save_project_diagram_inner(
+            &temp,
+            "sm.mmd",
+            "LOCAL_EDIT",
+            "NEW",
+            ok_res.last_modified,
+            true,
+        )
+        .unwrap();
+        assert!(forced_res.ok);
+        assert_eq!(fs::read_to_string(&file_path).unwrap(), "LOCAL_EDIT");
+
+        // Sécurité : rejette traversée de chemin et extensions hors .mmd
+        assert!(save_project_diagram_inner(&temp, "../evil.mmd", "X", "", None, false).is_err());
+        assert!(save_project_diagram_inner(&temp, "sub/a.mmd", "X", "", None, false).is_err());
+        assert!(save_project_diagram_inner(&temp, "metadata.json", "X", "", None, false).is_err());
 
         let _ = fs::remove_dir_all(&temp);
     }
