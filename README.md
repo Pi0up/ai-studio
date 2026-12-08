@@ -26,6 +26,7 @@ Le bouton **Éditer** dans la barre supérieure active l'édition des fichiers `
 - **Édition guidée par la spec** : l'inspecteur latéral propose les vocabulaires contrôlés (`type`, `access`, `obs`, `persist`, `kind`, rôles, rupture `⏸`) ainsi que l'édition des métadonnées de fichier (`%%@file`) et la création de nouveaux fichiers `.mmd`.
 - **Patch chirurgical** : seules les lignes concernées du fichier `.mmd` sont modifiées (directives `%%@` et lignes Mermaid synchronisées), en préservant les commentaires libres `%%`, l'indentation et les fins de ligne (`LF`/`CRLF`). Les chaînes d'arêtes (`A --> B --> C`) sont scindées proprement en cas de suppression intermédiaire.
 - **Persistance & garde-fous** :
+  - **Application Desktop (Windows & macOS)** : écriture directe sur disque dans le dossier ouvert avec détection de conflit (`Écraser / Recharger / Annuler`), ou dialogue natif « Enregistrer sous… » pour un diagramme sans dossier parent.
   - **Chrome / Edge** : écriture directe dans le dossier ouvert via la *File System Access API*, avec détection de conflit si le fichier a changé sur disque (`Écraser / Recharger / Annuler`).
   - **Autres navigateurs (Firefox / Safari)** : repli automatique vers le téléchargement du fichier `.mmd`.
   - **Historique & Validation** : `Ctrl+Z` (Annuler), `Ctrl+Y` / `Ctrl+Shift+Z` (Rétablir), `Ctrl+S` (Enregistrer), `Suppr` (Supprimer la sélection), indicateur *Non enregistré*, confirmation en cas de références externes orphelines, et blocage de la sauvegarde uniquement sur erreurs de syntaxe ou de structure.
